@@ -1,0 +1,163 @@
+import express from 'express';
+import { createServer } from 'node:http';
+import { Server } from 'socket.io';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+import { createRoom, joinSeat, chooseSeat, clearSeat, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
+import { SEAT_IDS } from '../shared/cards.js';
+import { snapshot } from './projection.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use(express.json({ limit: '12kb' }));
+const server = createServer(app);
+const io = new Server(server, { transports: ['websocket', 'polling'], maxHttpBufferSize: 12000,
+  allowRequest: (req, callback) => { try { callback(null, !req.headers.origin || new URL(req.headers.origin).host === req.headers.host); } catch { callback(null, false); } } });
+const rooms = new Map();
+const hash = token => createHash('sha256').update(token).digest('hex');
+const token = () => randomBytes(32).toString('base64url');
+const roomId = () => randomBytes(16).toString('hex');
+const inputName = name => typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 24;
+const httpError = (res, status, message) => res.status(status).json({ error: message });
+const sameOrigin = req => { try { return !req.headers.origin || new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
+const attempts = new Map();
+function throttle(req, key, max, windowMs) {
+  const id = `${req.ip}:${key}`; const now = Date.now(); const record = attempts.get(id) || { count: 0, until: now + windowMs };
+  if (record.until < now) { record.count = 0; record.until = now + windowMs; }
+  record.count++; attempts.set(id, record); return record.count <= max;
+}
+function publish(room) {
+  for (const [seatId, socket] of room.sockets) if (socket.connected) socket.emit('state:snapshot', snapshot(room.state, seatId));
+}
+function setState(room, state) {
+  assertInvariants(state);
+  room.state = state; room.touchedAt = Date.now(); publish(room);
+  if (state.phase === 'NO_FISH_GRACE') {
+    const claimId = state.claim.id;
+    const delay = Math.max(1, state.claim.deadlineWall - Date.now() + 2);
+    setTimeout(() => {
+      const next = expireGrace(room.state, claimId, realClock);
+      if (next !== room.state) setState(room, next);
+    }, delay).unref();
+  }
+}
+app.use('/api', (req, res, next) => {
+  if (req.method !== 'GET' && !sameOrigin(req)) return httpError(res, 403, 'Invalid origin.');
+  next();
+});
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
+app.post('/api/rooms', (req, res) => {
+  if (!throttle(req, 'create', 10, 60_000)) return httpError(res, 429, 'Please wait before creating another room.');
+  if (!inputName(req.body?.name)) return httpError(res, 400, 'Enter a name up to 24 characters.');
+  const id = roomId(), credential = token();
+  const state = createRoom(id, req.body.name);
+  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), seen: new Map(), touchedAt: Date.now() });
+  res.status(201).json({ roomId: id, token: credential });
+});
+app.get('/api/rooms/:id', (req, res) => {
+  const room = rooms.get(req.params.id);
+  if (!room) return httpError(res, 404, 'Room not found.');
+  res.json({ roomId: req.params.id, phase: room.state.phase, availableSeats: room.state.phase === 'LOBBY' ? room.state.seats.filter(x => !x.name).map(x => x.id) : [] });
+});
+app.post('/api/rooms/:id/join', (req, res) => {
+  if (!throttle(req, 'join', 30, 60_000)) return httpError(res, 429, 'Please wait before joining again.');
+  const room = rooms.get(req.params.id);
+  if (!room) return httpError(res, 404, 'Room not found.');
+  if (!inputName(req.body?.name) || !SEAT_IDS.includes(req.body?.seatId)) return httpError(res, 400, 'Choose a seat and enter a name.');
+  try {
+    const next = joinSeat(room.state, req.body.seatId, req.body.name);
+    const credential = token(); room.tokens.set(hash(credential), req.body.seatId);
+    setState(room, next); res.status(201).json({ roomId: req.params.id, token: credential });
+  } catch (error) { httpError(res, 409, error.message); }
+});
+
+io.use((socket, next) => {
+  try {
+    const { roomId: id, token: credential } = socket.handshake.auth || {};
+    const room = typeof id === 'string' && rooms.get(id);
+    const seatId = room && typeof credential === 'string' && room.tokens.get(hash(credential));
+    if (!seatId) return next(new Error('Seat credential is missing or invalid.'));
+    socket.data.roomId = id; socket.data.seatId = seatId; next();
+  } catch { next(new Error('Could not authenticate.')); }
+});
+io.on('connection', socket => {
+  const room = rooms.get(socket.data.roomId), seatId = socket.data.seatId;
+  let rejected = { count: 0, until: Date.now() + 60_000 };
+  const old = room.sockets.get(seatId);
+  if (old && old.id !== socket.id) { old.emit('session:replaced'); old.disconnect(true); }
+  room.sockets.set(seatId, socket);
+  room.state = structuredClone(room.state);
+  room.state.seats.find(x => x.id === seatId).connected = true; room.state.revision++;
+  publish(room);
+  socket.on('session:heartbeat', () => { room.touchedAt = Date.now(); });
+  socket.on('state:sync', () => socket.emit('state:snapshot', snapshot(room.state, seatId)));
+  socket.on('command', (command, ack) => {
+    const seatId = socket.data.seatId;
+    const reply = typeof ack === 'function' ? ack : () => {};
+    try {
+      if (Date.now() > rejected.until) rejected = { count: 0, until: Date.now() + 60_000 };
+      const graceCounter = room.state.phase === 'NO_FISH_GRACE' && command?.type === 'claim:call' && command?.kind === 'FISH';
+      if (rejected.count >= 80 && !graceCounter) throw Object.assign(new Error('Too many rejected commands. Please wait a moment.'), { code: 'RATE_LIMITED' });
+      if (!command || typeof command !== 'object' || Array.isArray(command) || JSON.stringify(command).length > 10000) throw new Error('Invalid command.');
+      const { type, commandId, gameId } = command;
+      if (typeof type !== 'string' || typeof commandId !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(commandId)) throw new Error('Invalid command.');
+      if (room.sockets.get(seatId)?.id !== socket.id) throw new Error('This connection was replaced.');
+      const key = `${seatId}:${commandId}`;
+      if (room.seen.has(key)) { reply(room.seen.get(key)); return; }
+      let next, previous = room.state;
+      switch (type) {
+        case 'lobby:chooseSeat': next = chooseSeat(previous, seatId, command.seatId); break;
+        case 'lobby:clearSeat': next = clearSeat(previous, seatId, command.seatId); break;
+        case 'lobby:teamName': next = setTeamName(previous, seatId, command.team, command.name); break;
+        case 'lobby:shuffleTeams': next = shuffleTeams(previous, seatId); break;
+        case 'game:start': next = startGame(previous, seatId); break;
+        case 'game:ask': next = ask(previous, seatId, gameId, command.targetSeatId, command.cardId); break;
+        case 'game:chooseInheritor': next = chooseInheritor(previous, seatId, gameId, command.targetSeatId); break;
+        case 'claim:call': next = callClaim(previous, seatId, gameId, command.kind, command.halfSuitId); break;
+        case 'claim:submit': next = submitClaim(previous, seatId, gameId, command.claimId, command.mapping); break;
+        case 'endgame:volunteer': next = volunteer(previous, seatId, gameId); break;
+        case 'endgame:submit': next = submitForced(previous, seatId, gameId, command.halfSuitId, command.mapping); break;
+        case 'game:rematch': next = rematch(previous, seatId); break;
+        default: throw new Error('Unknown command.');
+      }
+      if (type === 'lobby:chooseSeat') {
+        for (const [credentialHash, id] of room.tokens) if (id === seatId) room.tokens.set(credentialHash, command.seatId);
+        room.sockets.delete(seatId); room.sockets.set(command.seatId, socket); socket.data.seatId = command.seatId;
+      }
+      if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
+      if (type === 'lobby:shuffleTeams') {
+        const moves = next.history.at(-1).moves;
+        for (const [credentialHash, id] of room.tokens) room.tokens.set(credentialHash, moves[id]);
+        const sockets = new Map(); for (const [id, client] of room.sockets) { const destination = moves[id]; client.data.seatId = destination; sockets.set(destination, client); }
+        room.sockets = sockets;
+      }
+      setState(room, next);
+      const result = { ok: true, revision: next.revision };
+      room.seen.set(key, result);
+      if (room.seen.size > 5000) room.seen.delete(room.seen.keys().next().value);
+      reply(result);
+    } catch (error) { if (error.code !== 'RATE_LIMITED') rejected.count++; reply({ ok: false, code: error.code || 'INVALID', error: error.message || 'Command rejected.' }); }
+  });
+  socket.on('disconnect', () => {
+    const seatId = socket.data.seatId;
+    if (room.sockets.get(socket.data.seatId)?.id !== socket.id) return;
+    room.sockets.delete(socket.data.seatId);
+    room.state = structuredClone(room.state); room.state.seats.find(x => x.id === socket.data.seatId).connected = false; room.state.revision++;
+    room.touchedAt = Date.now(); publish(room);
+  });
+});
+
+const ttl = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
+setInterval(() => { const now = Date.now(); for (const [id, room] of rooms) if (room.sockets.size === 0 && now - room.touchedAt > ttl) rooms.delete(id); for (const [id, record] of attempts) if (record.until < now) attempts.delete(id); }, 60_000).unref();
+
+if (process.env.NODE_ENV === 'production') {
+  const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');
+  if (!existsSync(path.join(dist, 'index.html'))) throw new Error('Frontend build missing. Run npm run build first.');
+  app.use(express.static(dist));
+  app.get(/.*/, (req, res) => { if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')) return res.status(404).end(); res.sendFile(path.join(dist, 'index.html')); });
+}
+const port = Number(process.env.PORT) || 3000;
+if (process.env.NODE_ENV !== 'test') server.listen(port, '0.0.0.0', () => console.log(`Fish server listening on ${port}`));
+export { app, server, io, rooms };

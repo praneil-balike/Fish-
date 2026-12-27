@@ -1,0 +1,64 @@
+# Fish on the Reef
+
+A private, six-player, real-time Fish card game. The frontend and Socket.IO server run from **one Node.js process** in production. Each person needs only a browser and the room invitation link.
+
+## Run locally
+
+Requires Node.js 20 or newer and npm.
+
+```bash
+npm ci
+npm run dev
+```
+
+Open **http://localhost:5173**. Vite proxies `/api` and `/socket.io` to the Node server on port 3000. Create a room, then open the invite link in five *independent browser profiles or private contexts*; tabs in one profile share the same seat credential. The host deals after all six are connected.
+
+```bash
+npm test        # engine and six-client Socket.IO integration tests
+npm run test:e2e # six independent Chrome contexts, desktop/mobile and keyboard flows
+npm run build   # compile the frontend
+npm start       # serve the built frontend and sockets on one port
+```
+
+For a production-style local check, open `http://localhost:3000`, visit `http://localhost:3000/api/health`, and navigate directly to a `/room/<id>` invitation URL after `npm run build && npm start`.
+
+The browser test uses an installed Google Chrome and writes desktop/mobile game screenshots to `test-results/` for review. It launches the same production server, exercises a complete game to five points, a No Fish counter, reconnect, and rematch.
+
+## Deploy on Render's free web service
+
+1. Push this repository to your own GitHub repository. The included [`render.yaml`](render.yaml) defines **one** Node web service on the free plan with build command `npm ci && npm run build`, start command `npm start`, and health check `/api/health`.
+2. In [Render](https://dashboard.render.com/), create a **Blueprint** from that repository and review the service. No database, payment method, environment secret, or second hosting instance is required by the app. Keep a single instance because rooms live in the Node process.
+3. When deployment is live, open its HTTPS URL, create a room, and send the **Copy invite** link to five people. Each can join from their own phone or computer without an account. The host's machine does not need to stay on.
+4. Check `https://<your-service>.onrender.com/api/health` for `{"ok":true}`. Direct room links and Socket.IO use that same origin, including WSS under HTTPS.
+
+Render's [free service documentation](https://render.com/docs/free) says a free web service spins down after 15 minutes without inbound HTTP requests or WebSocket messages. The game sends a client heartbeat every 60 seconds while connected, and Socket.IO reconnects automatically after transient disconnects. **An open, connected game should stay awake.** If every browser is closed or mobile background throttling prevents all heartbeats for 15 minutes, Render can spin down the process. A spin-down, restart, deploy, or free-tier interruption erases in-memory rooms and hands; after a cold start, players must create a new room. Reconnection restores a seat only while the same server process still holds that room. The idle-room cleanup timer is 24 hours by default and applies only when everyone is disconnected. This is the unavoidable limit of the no-database free setup, so finish a game while players are present.
+
+Render's [WebSocket documentation](https://render.com/docs/websocket) covers same-port WebSocket connections; [health check documentation](https://render.com/docs/health-checks) describes `healthCheckPath`. Free instance availability and policies can change, so review Render's current dashboard before deploying.
+
+## Temporary public link with Cloudflare Quick Tunnel
+
+This alternative runs on your computer, so keep both the server and tunnel running during play. Install `cloudflared` from [Cloudflare's official instructions](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/), then run:
+
+```bash
+npm ci
+npm run build
+npm start
+```
+
+In another terminal:
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
+
+Cloudflare prints a temporary `https://…trycloudflare.com` address. Open that address, create a room, and share the **room invitation link generated there**. Quick Tunnels require no Cloudflare account, subscription, or router port forwarding. The URL changes when the tunnel restarts; stopping your Node process loses active games.
+
+## Rules and privacy
+
+The game uses 54 unique cards: the standard deck plus red and black jokers. The nine six-card half-suits are low and high of each suit, and the four eights plus two jokers. The server shuffles and owns the only live card-to-seat mapping. Every socket receives the public table plus **only its own private hand**. A room URL grants access to an open lobby seat, never another player's seat. A separate random credential is stored in that browser's local storage and is used for reconnects. Losing it means an occupied seat cannot be reclaimed in this version. The host may clear a disconnected seat only in the lobby.
+
+Fish and No Fish require exact card-to-person assignments. A No Fish call opens an authoritative six-second counter window for the opposing team's Fish on that same set. Play stops at **five points immediately**. If a turn holder loses their last card, they choose an eligible teammate to inherit the turn; one eligible teammate is selected automatically. If a team empties, a volunteer from the remaining team makes forced declarations until a team reaches five. Full game rules are in [`FISH_CODEX_SPEC.md`](FISH_CODEX_SPEC.md), with these two user-requested corrections overriding its older end and turn text.
+
+### Configuration
+
+Copy [`.env.example`](.env.example) only if you want to change defaults. `PORT` defaults to 3000; Render supplies it automatically. `ROOM_TTL_HOURS` defaults to 24. No database or paid infrastructure is used.

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 390" role="img" aria-label="A curious reef fish carrying a playing card">
+<defs><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#2e9aa4"/><stop offset="1" stop-color="#115264"/></linearGradient><linearGradient id="fish" x2="0" y2="1"><stop stop-color="#ffd98c"/><stop offset="1" stop-color="#fb927b"/></linearGradient></defs>
+<circle cx="255" cy="190" r="163" fill="#1a687b" opacity=".55"/><circle cx="255" cy="190" r="140" fill="url(#sea)" stroke="#9be0d4" stroke-width="4" opacity=".6"/>
+<g fill="none" stroke="#a3e7db" stroke-width="4" opacity=".65"><circle cx="99" cy="91" r="10"/><circle cx="113" cy="54" r="5"/><circle cx="409" cy="86" r="8"/><circle cx="390" cy="50" r="4"/><circle cx="376" cy="300" r="12"/><circle cx="118" cy="309" r="7"/></g>
+<path d="M75 320q-13-56 9-111m-8 71q-29-23-32-55m39 42q28-17 30-48M423 326q-24-65-6-118m5 71q29-21 30-52m-36 34q-23-19-24-43" fill="none" stroke="#45bca9" stroke-width="13" stroke-linecap="round"/>
+<g transform="rotate(-14 334 188)"><rect x="293" y="125" width="87" height="126" rx="9" fill="#fff4d8" stroke="#17333e" stroke-width="5"/><text x="308" y="157" fill="#ab263f" font-size="29" font-family="Georgia">A</text><text x="319" y="209" fill="#ab263f" font-size="48" font-family="Georgia">♥</text></g>
+<path d="M178 180q-57-51-75-24 24 32 7 64 38 20 75-8" fill="#ffbd81" stroke="#173f4c" stroke-width="6"/><path d="M246 115q-10-45-36-48-5 38 9 64M240 272q-7 39 17 53 16-23 12-57" fill="#f7cf68" stroke="#173f4c" stroke-width="6"/>
+<path d="M147 186q35-79 123-80 85 4 108 86-31 82-111 89-80 2-120-95Z" fill="url(#fish)" stroke="#173f4c" stroke-width="7"/>
+<path d="M199 118q-5 67 8 148M236 108q-7 83 5 171M278 109q-7 85 5 166" stroke="#fff1c4" stroke-width="13" opacity=".75"/>
+<circle cx="319" cy="162" r="18" fill="#fffdf2" stroke="#173f4c" stroke-width="5"/><circle cx="325" cy="165" r="8" fill="#173f4c"/><path d="M341 211q18 10 32-1" fill="none" stroke="#173f4c" stroke-width="5" stroke-linecap="round"/><path d="M349 241q-20 36 2 40" fill="none" stroke="#173f4c" stroke-width="8" stroke-linecap="round"/>
+</svg>

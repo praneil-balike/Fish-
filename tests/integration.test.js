@@ -1,0 +1,88 @@
+import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { io as clientIo } from 'socket.io-client';
+import { server, io, rooms } from '../src/server/index.js';
+import { HALF_SUITS, SEAT_IDS } from '../src/shared/cards.js';
+
+let base, clients = [];
+beforeAll(async () => { if (!server.listening) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${server.address().port}`; });
+afterAll(async () => { clients.forEach(x => x.disconnect()); await new Promise(resolve => io.close(resolve)); await new Promise(resolve => server.close(resolve)); });
+async function post(url, body) { const res = await fetch(base + url, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body) }); return { status:res.status, ...await res.json() }; }
+function connect(roomId, token) { return new Promise((resolve, reject) => { const socket = clientIo(base, { auth:{roomId,token}, transports:['websocket'], reconnection:false }); socket.latest = null; socket.on('state:snapshot', x => { socket.latest = x; }); socket.once('connect', () => { clients.push(socket); const check = () => socket.latest ? resolve(socket) : setTimeout(check, 5); check(); }); socket.once('connect_error', reject); }); }
+function waitFor(socket, predicate, timeout = 3000) { return new Promise((resolve, reject) => { const started = Date.now(); const check = () => { if (predicate(socket.latest)) resolve(socket.latest); else if (Date.now() - started > timeout) reject(Error('Timed out waiting for state')); else setTimeout(check, 5); }; check(); }); }
+function command(socket, type, data = {}, commandId = crypto.randomUUID()) { return new Promise(resolve => socket.emit('command', { type, commandId, gameId:socket.latest.gameId, ...data }, resolve)); }
+async function table() { const host = await post('/api/rooms', { name:'Host' }); const sockets = [await connect(host.roomId,host.token)], tokens = [host.token]; for (let i=1;i<6;i++) { const joined = await post(`/api/rooms/${host.roomId}/join`, { name:`Player ${i}`, seatId:SEAT_IDS[i] }); expect(joined.status).toBe(201); tokens.push(joined.token); sockets.push(await connect(host.roomId,joined.token)); } await waitFor(sockets[0],s => s.seats.every(x => x.connected)); return { roomId:host.roomId, sockets, tokens }; }
+const mapping = (set, seat) => Object.fromEntries(set.cards.map(id => [id,seat]));
+
+describe('six independent socket clients', () => {
+  it('plays through a five-point victory, arbitrates simultaneous calls, reconnects, protects hands and rematches', async () => {
+    const { roomId, sockets, tokens } = await table();
+    expect((await post(`/api/rooms/${roomId}/join`, { name:'Seventh', seatId:'A1' })).status).toBe(409);
+    const rogue = clientIo(base, { auth:{ roomId, token:'forged' }, transports:['websocket'], reconnection:false });
+    let leaked = false; rogue.on('state:snapshot', () => { leaked = true; });
+    await new Promise(resolve => rogue.once('connect_error', resolve));
+    expect(rogue.connected).toBe(false); expect(leaked).toBe(false); rogue.disconnect();
+    expect((await command(sockets[1],'game:start')).ok).toBe(false);
+    expect((await command(sockets[0],'game:start')).ok).toBe(true);
+    await Promise.all(sockets.map(s => waitFor(s,x => x.phase === 'PLAYING')));
+    const gameId = sockets[0].latest.gameId;
+    for (const socket of sockets) { const own = rooms.get(roomId).state; expect(socket.latest.hand).toHaveLength(9); expect(socket.latest.hand.every(id => own.owners[id] === socket.latest.viewerSeatId)).toBe(true); expect(JSON.stringify(socket.latest)).not.toContain('"owners"'); }
+    const actor = sockets.find(s => s.latest.viewerSeatId === sockets[0].latest.activeSeatId);
+    const target = sockets.find(s => s.latest.viewerSeatId[0] !== actor.latest.viewerSeatId[0]);
+    const cardId = actor.latest.legalCards[0];
+    const askId = crypto.randomUUID(); const asked = await command(actor,'game:ask',{ targetSeatId:target.latest.viewerSeatId,cardId },askId);
+    expect(asked.ok).toBe(true); expect(await command(actor,'game:ask',{ targetSeatId:target.latest.viewerSeatId,cardId },askId)).toEqual(asked);
+    await waitFor(sockets[0],x => x.history.some(e => e.type === 'ask'));
+    const previous = sockets[2]; previous.disconnect();
+    await waitFor(sockets[0],x => !x.seats[2].connected);
+    const resumed = await connect(roomId,tokens[2]); sockets[2] = resumed;
+    expect(resumed.latest.viewerSeatId).toBe('A2'); expect(resumed.latest.hand.every(id => rooms.get(roomId).state.owners[id] === 'A2')).toBe(true);
+    let set = HALF_SUITS[0];
+    const first = command(sockets[0],'claim:call',{ kind:'NO_FISH',halfSuitId:set.id });
+    const competing = command(sockets[4],'claim:call',{ kind:'NO_FISH',halfSuitId:HALF_SUITS[1].id });
+    const outcomes = await Promise.all([first,competing]); expect(outcomes.filter(x => x.ok)).toHaveLength(1);
+    await waitFor(sockets[1],x => x.phase === 'NO_FISH_GRACE');
+    const pending = sockets[1].latest.claim; const oldId = pending.id;
+    set = HALF_SUITS.find(x => x.id === pending.halfSuitId);
+    sockets[5].disconnect();
+    await waitFor(sockets[0],x => !x.seats[5].connected);
+    sockets[5] = await connect(roomId,tokens[5]);
+    expect(sockets[5].latest.claim.id).toBe(oldId);
+    expect(sockets[5].latest.claim.deadlineWall).toBe(pending.deadlineWall);
+    expect((await command(sockets[0],'claim:submit',{ claimId:oldId,mapping:mapping(set,'B1') })).ok).toBe(false);
+    const counter = await command(sockets[1],'claim:call',{ kind:'FISH',halfSuitId:set.id });
+    expect(counter.ok).toBe(true);
+    await waitFor(sockets[0],x => x.phase === 'DECLARING' && x.claim.id !== oldId);
+    expect((await command(sockets[0],'claim:submit',{ claimId:oldId,mapping:mapping(set,'B1') })).ok).toBe(false);
+    const claimId = sockets[1].latest.claim.id;
+    sockets[1].disconnect();
+    await waitFor(sockets[0],x => !x.seats[1].connected);
+    sockets[1] = await connect(roomId,tokens[1]);
+    expect(sockets[1].latest.claim.id).toBe(claimId);
+    expect((await command(sockets[1],'claim:submit',{ claimId,mapping:mapping(set,'B1') })).ok).toBe(true);
+    await waitFor(sockets[0],x => !!x.resolved[set.id]);
+    expect(sockets[0].latest.history.findLast(x => x.type === 'resolve').actual).toBeDefined();
+    for (const nextSet of HALF_SUITS.filter(x => x.id !== set.id)) {
+      if (sockets[0].latest.phase === 'GAME_OVER') break;
+      if (sockets[0].latest.phase === 'FORCED_ENDGAME') {
+        const team = rooms.get(roomId).state.seats.find(x => Object.values(rooms.get(roomId).state.owners).includes(x.id)).team;
+        const volunteer = sockets.find(s => s.latest.viewerSeatId[0] === team);
+        if (!sockets[0].latest.finalDeclarerSeatId) await command(volunteer,'endgame:volunteer');
+        await command(volunteer,'endgame:submit',{ halfSuitId:nextSet.id,mapping:mapping(nextSet,volunteer.latest.viewerSeatId) });
+      } else {
+        const caller = sockets[0];
+        const called = await command(caller,'claim:call',{ kind:'FISH',halfSuitId:nextSet.id }); expect(called.ok).toBe(true);
+        await waitFor(caller,x => x.claim?.halfSuitId === nextSet.id);
+        await command(caller,'claim:submit',{ claimId:caller.latest.claim.id,mapping:mapping(nextSet,'A1') });
+      }
+      await waitFor(sockets[0],x => x.resolved[nextSet.id] || x.phase === 'GAME_OVER');
+    }
+    expect(sockets[0].latest.phase).toBe('GAME_OVER');
+    expect(Math.max(...Object.values(sockets[0].latest.scores))).toBe(5);
+    expect(Object.keys(sockets[0].latest.resolved).length).toBeLessThan(9);
+    expect((await command(sockets[0],'game:rematch')).ok).toBe(true);
+    await waitFor(sockets[0],x => x.phase === 'LOBBY');
+    expect((await command(sockets[0],'game:start',{ gameId })).ok).toBe(true); // lobby start takes no game ID
+    await waitFor(sockets[0],x => x.phase === 'PLAYING' && x.gameId !== gameId);
+    expect((await command(sockets[0],'claim:call',{ gameId,kind:'FISH',halfSuitId:set.id })).ok).toBe(false);
+  }, 15000);
+});
