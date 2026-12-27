@@ -12,9 +12,10 @@ const cardName = id => CARD_BY_ID[id]?.label || id;
 const teamMark = team => team === 'A' ? 'A' : 'B';
 const publicError = error => error?.message || 'Something went wrong.';
 function useRoom(roomId, credential) {
-  const [socket, setSocket] = useState(null), [state, setState] = useState(null), [connection, setConnection] = useState('connecting'), [error, setError] = useState('');
+  const [socket, setSocket] = useState(null), [state, setState] = useState(null), [connection, setConnection] = useState('connecting'), [error, setError] = useState(''), [announcement, setAnnouncement] = useState(null);
+  const announcementTimer = useRef(null);
   useEffect(() => {
-    setState(null);
+    setState(null); setAnnouncement(null); clearTimeout(announcementTimer.current);
     if (!roomId || !credential) return;
     const next = io({ auth: { roomId, token: credential }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelay: 500, reconnectionDelayMax: 5000 });
     setSocket(next); setConnection('connecting');
@@ -22,18 +23,26 @@ function useRoom(roomId, credential) {
     next.on('disconnect', () => setConnection('reconnecting'));
     next.on('connect_error', err => { setConnection('reconnecting'); setError(err.message); });
     next.on('session:replaced', () => { setConnection('replaced'); setError('This seat was opened in another browser.'); next.disconnect(); });
-    next.on('state:snapshot', incoming => setState(old => !old || incoming.revision >= old.revision ? incoming : old));
+    next.on('state:snapshot', incoming => {
+      setState(old => !old || incoming.revision >= old.revision ? incoming : old);
+      if (['LOBBY', 'NO_FISH_GRACE', 'DECLARING'].includes(incoming.phase)) { clearTimeout(announcementTimer.current); setAnnouncement(null); }
+    });
+    next.on('game:announcement', incoming => {
+      setAnnouncement(incoming);
+      clearTimeout(announcementTimer.current);
+      announcementTimer.current = setTimeout(() => setAnnouncement(null), incoming.type === 'resolve' ? 7000 : 5000);
+    });
     const heartbeat = setInterval(() => { if (next.connected) next.emit('session:heartbeat'); }, 60_000);
-    return () => { clearInterval(heartbeat); next.disconnect(); };
+    return () => { clearInterval(heartbeat); clearTimeout(announcementTimer.current); next.disconnect(); };
   }, [roomId, credential]);
-  return { socket, state, connection, error };
+  return { socket, state, connection, error, announcement };
 }
 function Button({ children, className = '', ...props }) { return <button className={`button ${className}`} {...props}>{children}</button>; }
 function Brand() { return <div className="brand"><img className="brand-mark" src="/art/reel-stamp.svg" alt=""/><span>FISH</span><small>THE REEF CLUB</small></div>; }
 function App() {
   const [roomId, setRoomId] = useState(roomFromPath), [credential, setCredential] = useState(roomFromPath() ? stored(roomFromPath()) : null);
   const [name, setName] = useState(''), [joinInfo, setJoinInfo] = useState(null), [seatChoice, setSeatChoice] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
-  const { socket, state, connection, error: connectionError } = useRoom(roomId, credential);
+  const { socket, state, connection, error: connectionError, announcement } = useRoom(roomId, credential);
   useEffect(() => { if (!roomId || credential) return; fetch(`/api/rooms/${roomId}`).then(r => r.json().then(data => { if (!r.ok) throw Error(data.error); setJoinInfo(data); setSeatChoice(data.availableSeats[0] || ''); })).catch(e => setError(publicError(e))); }, [roomId, credential]);
   useEffect(() => { const onPop = () => { const id = roomFromPath(); setRoomId(id); setCredential(id ? stored(id) : null); }; window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
   async function api(url, body) { const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); const result = await response.json(); if (!response.ok) throw Error(result.error || 'Request failed.'); return result; }
@@ -45,7 +54,7 @@ function App() {
   if (!roomId) return <Landing name={name} setName={setName} create={create} busy={busy} error={error} />;
   if (!credential) return <main className="shell join-shell"><div className="topline"><button className="link" onClick={leave}>← Home</button><Brand/></div><div className="join-card panel"><div className="join-illustration"><img src="/art/mascot.svg" alt="An illustrated fish carrying a card"/></div><div className="join-form"><p className="edition">INVITATION · PRIVATE TABLE</p><h1>Take your seat.</h1><p>Choose a team seat and join the table. Your name will be visible to the other players.</p>{joinInfo?.phase !== 'LOBBY' && joinInfo && <p className="error">This game is already underway. Only seated players can reconnect.</p>}<label>Your name<input value={name} maxLength={24} onChange={e => setName(e.target.value)} placeholder="e.g. Maya" autoFocus/></label><label>Team seat<select value={seatChoice} onChange={e => setSeatChoice(e.target.value)}><option value="">Choose a seat</option>{joinInfo?.availableSeats.map(id => <option key={id} value={id}>{id[0] === 'A' ? 'A · Reef' : 'B · Current'} · {id}</option>)}</select></label><Button disabled={busy || !name.trim() || !seatChoice} onClick={join}>Take this seat →</Button>{error && <p role="alert" className="error">{error}</p>}</div></div></main>;
   if (!state) return <main className="shell loading"><img src="/art/mascot.svg" alt=""/><h1>Finding your reef…</h1><p>{connectionError || 'Connecting to the table'}</p>{connectionError && <Button onClick={forgetSeat}>Try a new seat</Button>}<Button onClick={leave} className="ghost">Home</Button></main>;
-  return <Game state={state} socket={socket} connection={connection} connectionError={connectionError} leave={leave}/>;
+  return <Game state={state} socket={socket} connection={connection} connectionError={connectionError} announcement={announcement} leave={leave}/>;
 }
 function Landing({ name, setName, create, busy, error }) {
   const [code, setCode] = useState('');
@@ -67,7 +76,7 @@ function Landing({ name, setName, create, busy, error }) {
     <footer>One link. Six seats. No accounts.</footer>
   </main>;
 }
-function Game({ state, socket, connection, connectionError, leave }) {
+function Game({ state, socket, connection, connectionError, announcement, leave }) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [showRules, setShowRules] = useState(false), [copied, setCopied] = useState(false);
   const [selectedSetId, setSelectedSetId] = useState('');
   const rulesButton = useRef(null);
@@ -78,6 +87,7 @@ function Game({ state, socket, connection, connectionError, leave }) {
   const scores = state.scores;
   return <main className={`shell game-shell phase-${state.phase.toLowerCase()} ${state.phase === 'PLAYING' && state.activeSeatId === viewer && !state.pendingTurnSeatId ? 'my-turn' : ''}`}>
     <header className="game-header"><Brand/><div className="header-actions"><span className={`connection ${connection}`}>{connection === 'connected' ? 'Live table' : connection === 'replaced' ? 'Seat opened elsewhere' : 'Reconnecting…'}</span><button className="link" ref={rulesButton} onClick={() => setShowRules(true)}>Rules</button><button className="link" onClick={leave}>Leave view</button></div></header>
+    {announcement?.gameId === state.gameId && state.phase !== 'LOBBY' && <Announcement state={state} announcement={announcement}/>}
     <div className="sr-only" role="status" aria-live={state.phase === 'NO_FISH_GRACE' ? 'assertive' : 'polite'}>{state.phase === 'NO_FISH_GRACE' ? `No Fish called for ${setOf(state.claim.halfSuitId).name}. The opposing team has six seconds to counter with Fish.` : state.phase === 'DECLARING' ? `${nameOf(state, state.claim.claimantSeatId)} is declaring ${setOf(state.claim.halfSuitId).name}.` : state.phase === 'GAME_OVER' ? `${state.teamNames[scores.A >= 5 ? 'A' : 'B']} wins, ${scores.A} to ${scores.B}.` : state.phase === 'PLAYING' && state.activeSeatId === viewer ? 'Your turn to ask or declare.' : ''}</div>
     {connectionError && connection !== 'connected' && <div role="status" className="notice">{connectionError}. Your seat stays reserved while the server is running.</div>}
     {error && <div role="alert" className="notice error-notice">{error}<button aria-label="Dismiss error" onClick={() => setError('')}>×</button></div>}
@@ -87,9 +97,14 @@ function Game({ state, socket, connection, connectionError, leave }) {
         <div className="pool"><div className="pool-top"><span>THE TABLE</span><span>{Object.keys(state.resolved).length} of 9 sets claimed</span></div><div className="seat-ring">{seatOrderFor(viewer).map(id => <Seat key={id} id={id} state={state} own={id === viewer}/>)}</div><div className="pool-center"><img src="/art/reel-stamp.svg" alt=""/><h2>{state.phase === 'GAME_OVER' ? `${state.teamNames[scores.A >= 5 ? 'A' : 'B']} wins!` : state.pendingTurnSeatId ? `${nameOf(state, state.pendingTurnSeatId)} chooses who goes next` : state.phase === 'FORCED_ENDGAME' ? 'Final declarations' : state.phase === 'NO_FISH_GRACE' ? 'Counter window open' : state.phase === 'DECLARING' ? 'A set is being declared' : state.activeSeatId === viewer ? 'Your turn' : `${nameOf(state, state.activeSeatId)}’s turn`}</h2></div></div>
         <SetBoard state={state}/><Hand state={state} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId} canSelect={state.phase === 'PLAYING' && state.activeSeatId === viewer && !state.pendingTurnSeatId}/>
       </section>
-      <aside className="side-column"><div className="sticky-actions">{state.phase === 'GAME_OVER' ? <Result state={state} viewer={viewer} send={send} busy={busy}/> : state.pendingTurnSeatId === viewer ? <Inherit state={state} viewer={viewer} send={send} busy={busy}/> : state.phase === 'PLAYING' ? <><AskPanel state={state} viewer={viewer} send={send} busy={busy} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId}/><CallPanel state={state} send={send} busy={busy}/></> : state.phase === 'NO_FISH_GRACE' || state.phase === 'DECLARING' ? <ClaimPanel state={state} viewer={viewer} send={send} busy={busy}/> : <EndgamePanel state={state} viewer={viewer} send={send} busy={busy}/>}<History state={state}/></div></aside>
+      <aside className="side-column"><div className="sticky-actions">{state.phase === 'GAME_OVER' ? <Result state={state} viewer={viewer} send={send} busy={busy}/> : state.pendingTurnSeatId === viewer ? <Inherit state={state} viewer={viewer} send={send} busy={busy}/> : state.phase === 'PLAYING' ? <><AskPanel state={state} viewer={viewer} send={send} busy={busy} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId}/><CallPanel state={state} send={send} busy={busy}/></> : state.phase === 'NO_FISH_GRACE' || state.phase === 'DECLARING' ? <ClaimPanel state={state} viewer={viewer} send={send} busy={busy}/> : <EndgamePanel state={state} viewer={viewer} send={send} busy={busy}/>}</div></aside>
     </div>}
   {showRules && <RulesDialog onClose={() => { setShowRules(false); requestAnimationFrame(() => rulesButton.current?.focus()); }}/>}</main>;
+}
+function Announcement({ state, announcement }) {
+  if (announcement.type === 'ask') return <div className="move-flash ask-flash" role="status"><strong>JUST ASKED</strong><span>{nameOf(state, announcement.actor)} asked {nameOf(state, announcement.target)} for {cardName(announcement.cardId)}. {announcement.success ? 'Yes — the card moved.' : 'No — the turn passed.'}</span></div>;
+  const set = setOf(announcement.halfSuitId);
+  return <div className="move-flash resolve-flash" role="status"><div className="move-flash-head"><strong>SET REVEALED</strong><span>{set.name}: {announcement.correct ? 'correct' : 'incorrect'}. Point to {state.teamNames[announcement.awardedTeam]}.</span></div><div className="flash-cards">{set.cards.map(id => <div key={id}><b>{cardName(id)}</b><span>{nameOf(state, announcement.actual[id])}{announcement.submitted[id] !== announcement.actual[id] ? ` · called ${nameOf(state, announcement.submitted[id])}` : ''}</span></div>)}</div></div>;
 }
 function RulesDialog({ onClose }) {
   const dialog = useRef(null);
@@ -180,23 +195,4 @@ function EndgamePanel({ state, viewer, send, busy }) {
 }
 function Inherit({ state, viewer, send, busy }) { const teammates = state.seats.filter(x => x.team === viewer[0] && x.id !== viewer && x.count > 0); return <section className="action-panel panel inherit-panel"><span className="eyebrow">YOUR TURN TO SHARE</span><h3>Pass the current.</h3><p>Your hand is empty. Choose which teammate with cards inherits your turn.</p>{teammates.map(x => <Button key={x.id} className="full ghost" disabled={busy} onClick={() => send('game:chooseInheritor', { targetSeatId: x.id })}>{x.name} · {x.count} cards →</Button>)}</section>; }
 function Result({ state, viewer, send, busy }) { const winner = state.scores.A >= 5 ? 'A' : 'B'; return <section className="action-panel panel result-panel"><img src="/art/reel-stamp.svg" alt=""/><h2>{state.teamNames[winner]} wins the table.</h2><p>Final score: {state.teamNames.A} {state.scores.A} · {state.teamNames.B} {state.scores.B}</p><div className="result-sets">{state.sets.filter(x => state.resolved[x.id]).map(set => <div key={set.id}><span>{set.name}</span><strong>{teamMark(state.resolved[set.id].awardedTeam)} · {state.teamNames[state.resolved[set.id].awardedTeam]}</strong></div>)}</div>{viewer === state.hostSeatId && <Button className="full" disabled={busy} onClick={() => send('game:rematch')}>Play again →</Button>}{viewer !== state.hostSeatId && <p className="waiting">The host can start a rematch with this same room link.</p>}</section>; }
-function History({ state }) {
-  const events = [...state.history].reverse();
-  const describe = entry => { switch (entry.type) {
-    case 'start': return `${nameOf(state, entry.activeSeatId)} starts the game.`;
-    case 'ask': return `${nameOf(state, entry.actor)} asked ${nameOf(state, entry.target)} for ${cardName(entry.cardId)} — ${entry.success ? 'yes, card transferred!' : 'no, turn passed.'}`;
-    case 'call': return `${nameOf(state, entry.actor)} called ${entry.kind === 'FISH' ? 'Fish' : 'No Fish'} for ${setOf(entry.halfSuitId).name}.`;
-    case 'preempt': return `${nameOf(state, entry.actor)} countered ${nameOf(state, entry.oldClaimant)} with Fish for ${setOf(entry.halfSuitId).name}.`;
-    case 'graceEnded': return 'The six-second counter window closed.';
-    case 'resolve': return `${setOf(entry.halfSuitId).name}: ${entry.correct ? 'correct!' : 'incorrect.'} Point to ${state.teamNames[entry.awardedTeam]}.`;
-    case 'forced': return `${state.teamNames[entry.remainingTeam]} must make final declarations.`;
-    case 'volunteer': return `${nameOf(state, entry.actor)} volunteered as final declarer.`;
-    case 'inherit': return `${nameOf(state, entry.from)} passed the turn to ${nameOf(state, entry.to)}.`;
-    case 'chooseInheritor': return `${nameOf(state, entry.actor)} is choosing a teammate to inherit the turn.`;
-    case 'gameOver': return `${state.teamNames[entry.winner]} wins!`;
-    default: return entry.type;
-  } };
-  return <details key={state.phase === 'GAME_OVER' ? 'finished' : 'playing'} className="history panel" open={state.phase !== 'GAME_OVER'}><summary><h3>Table history <small>({events.length})</small></h3></summary><div className="history-list" role="log">{events.length ? events.map((entry, i) => <div key={`${entry.at}-${i}`} className={`history-entry ${entry.type}`}><span className="history-icon">{entry.type === 'ask' ? 'ASK' : entry.type === 'resolve' ? 'SET' : entry.type === 'call' || entry.type === 'preempt' ? 'CALL' : 'TURN'}</span><div><p>{describe(entry)}</p>{entry.type === 'resolve' && <details><summary>See six-card reveal</summary><div className="reveal-grid">{Object.entries(entry.actual).map(([card, owner]) => <span key={card}>{cardName(card)} <strong>{nameOf(state, owner)}</strong>{entry.submitted[card] !== owner && <small>called {nameOf(state, entry.submitted[card])}</small>}</span>)}</div></details>}</div></div>) : <p className="quiet">No moves yet. The first ask will appear here.</p>}</div></details>;
-}
-
 createRoot(document.getElementById('root')).render(<App/>);

@@ -83,9 +83,9 @@ The palette comes from a worn tabletop under warm room light. Large regions use 
 
 ## Layout
 
-The site sits in a `1460px` maximum shell with fluid side gutters. At desktop widths the game uses a wide table and a `320–350px` move sheet rail. The score, six seats, turn, sets, and hand stay in one vertical table column. The move sheet owns asks, declarations, and history.
+The site sits in a `1460px` maximum shell with fluid side gutters. At desktop widths the game uses a wide table and a `320–350px` move sheet rail. The score, six seats, turn, sets, and hand stay in one vertical table column. The move sheet owns asks and declarations.
 
-At phone widths (`680px` and below), the current decision appears directly below the score. On an active turn the private hand follows the ask, then the six-seat table, declaration sheet, claimed sets, and history. On another player's turn the table leads, followed by the hand and declaration sheet. A six-second counter is visible above the fold with its button and clock together. There is no fixed footer covering controls. The lobby presents the title and invitation first, then host/seat setup and the two team rosters. At `320px` and `390px`, the page has no horizontal overflow.
+At phone widths (`680px` and below), the current decision appears directly below the score. On an active turn the private hand follows the ask, then the six-seat table, declaration sheet, and claimed sets. On another player's turn the table leads, followed by the hand and declaration sheet. A six-second counter is visible above the fold with its button and clock together. There is no fixed footer covering controls. The lobby presents the title and invitation first, then host/seat setup and the two team rosters. At `320px` and `390px`, the page has no horizontal overflow.
 
 The spacing rhythm is tight within a card or decision (`7–16px`) and generous between distinct game areas (`20–32px`). Headings sit closer to their contents than to the section above them.
 
@@ -108,7 +108,7 @@ Paper and controls use nearly square corners (`2–4px`). Playing cards keep a s
 - **Playing card:** face stock, Georgia rank/suit, small set label, visible grouping gap between half-suits. Red and black jokers have distinct labels and center initials. During your turn, a card can select its set for the ask; the whole hand scrolls with keyboard or touch.
 - **Set token:** one of nine compact scoreboard pieces. Unclaimed is paper; claimed pieces use team color and A/B seals as redundant identification.
 - **Move sheet:** paper action area for the current ask, open declaration, exact assignment, forced endgame, or result. A counter clock is dark felt with tabular numerals. Exact assignments use a six-card review before final submission.
-- **History:** a ruled list on felt, with text tags for asks, calls, sets, and turns. Resolved-card reveals expand in place.
+- **Live move notice:** a short paper announcement tells all connected players which card was just requested and whether it moved. It disappears after five seconds and is not replayed on reconnect. Resolved-card owners are shown briefly when the set scores, then disappear. The interface has no move history; players remember earlier requests themselves.
 
 ## Do's and Don'ts
 

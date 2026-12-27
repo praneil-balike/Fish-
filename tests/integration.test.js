@@ -7,7 +7,7 @@ let base, clients = [];
 beforeAll(async () => { if (!server.listening) await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); base = `http://127.0.0.1:${server.address().port}`; });
 afterAll(async () => { clients.forEach(x => x.disconnect()); await new Promise(resolve => io.close(resolve)); await new Promise(resolve => server.close(resolve)); });
 async function post(url, body) { const res = await fetch(base + url, { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body) }); return { status:res.status, ...await res.json() }; }
-function connect(roomId, token) { return new Promise((resolve, reject) => { const socket = clientIo(base, { auth:{roomId,token}, transports:['websocket'], reconnection:false }); socket.latest = null; socket.on('state:snapshot', x => { socket.latest = x; }); socket.once('connect', () => { clients.push(socket); const check = () => socket.latest ? resolve(socket) : setTimeout(check, 5); check(); }); socket.once('connect_error', reject); }); }
+function connect(roomId, token) { return new Promise((resolve, reject) => { const socket = clientIo(base, { auth:{roomId,token}, transports:['websocket'], reconnection:false }); socket.latest = null; socket.announcements = []; socket.on('state:snapshot', x => { socket.latest = x; }); socket.on('game:announcement', x => socket.announcements.push(x)); socket.once('connect', () => { clients.push(socket); const check = () => socket.latest ? resolve(socket) : setTimeout(check, 5); check(); }); socket.once('connect_error', reject); }); }
 function waitFor(socket, predicate, timeout = 3000) { return new Promise((resolve, reject) => { const started = Date.now(); const check = () => { if (predicate(socket.latest)) resolve(socket.latest); else if (Date.now() - started > timeout) reject(Error('Timed out waiting for state')); else setTimeout(check, 5); }; check(); }); }
 function command(socket, type, data = {}, commandId = crypto.randomUUID()) { return new Promise(resolve => socket.emit('command', { type, commandId, gameId:socket.latest.gameId, ...data }, resolve)); }
 async function table() { const host = await post('/api/rooms', { name:'Host' }); const sockets = [await connect(host.roomId,host.token)], tokens = [host.token]; for (let i=1;i<6;i++) { const joined = await post(`/api/rooms/${host.roomId}/join`, { name:`Player ${i}`, seatId:SEAT_IDS[i] }); expect(joined.status).toBe(201); tokens.push(joined.token); sockets.push(await connect(host.roomId,joined.token)); } await waitFor(sockets[0],s => s.seats.every(x => x.connected)); return { roomId:host.roomId, sockets, tokens }; }
@@ -25,17 +25,19 @@ describe('six independent socket clients', () => {
     expect((await command(sockets[0],'game:start')).ok).toBe(true);
     await Promise.all(sockets.map(s => waitFor(s,x => x.phase === 'PLAYING')));
     const gameId = sockets[0].latest.gameId;
-    for (const socket of sockets) { const own = rooms.get(roomId).state; expect(socket.latest.hand).toHaveLength(9); expect(socket.latest.hand.every(id => own.owners[id] === socket.latest.viewerSeatId)).toBe(true); expect(JSON.stringify(socket.latest)).not.toContain('"owners"'); }
+    for (const socket of sockets) { const own = rooms.get(roomId).state; expect(socket.latest.hand).toHaveLength(9); expect(socket.latest.hand.every(id => own.owners[id] === socket.latest.viewerSeatId)).toBe(true); expect(JSON.stringify(socket.latest)).not.toContain('"owners"'); expect(socket.latest).not.toHaveProperty('history'); }
     const actor = sockets.find(s => s.latest.viewerSeatId === sockets[0].latest.activeSeatId);
     const target = sockets.find(s => s.latest.viewerSeatId[0] !== actor.latest.viewerSeatId[0]);
     const cardId = actor.latest.legalCards[0];
-    const askId = crypto.randomUUID(); const asked = await command(actor,'game:ask',{ targetSeatId:target.latest.viewerSeatId,cardId },askId);
+    const askId = crypto.randomUUID(); const beforeAskRevision = sockets[0].latest.revision; const asked = await command(actor,'game:ask',{ targetSeatId:target.latest.viewerSeatId,cardId },askId);
     expect(asked.ok).toBe(true); expect(await command(actor,'game:ask',{ targetSeatId:target.latest.viewerSeatId,cardId },askId)).toEqual(asked);
-    await waitFor(sockets[0],x => x.history.some(e => e.type === 'ask'));
+    await waitFor(sockets[0],x => x.revision > beforeAskRevision);
+    for (const socket of sockets) { expect(socket.latest).not.toHaveProperty('history'); expect(socket.announcements.filter(x => x.type === 'ask')).toHaveLength(1); expect(socket.announcements[0]).toMatchObject({ type:'ask', actor:actor.latest.viewerSeatId, target:target.latest.viewerSeatId, cardId }); }
     const previous = sockets[2]; previous.disconnect();
     await waitFor(sockets[0],x => !x.seats[2].connected);
     const resumed = await connect(roomId,tokens[2]); sockets[2] = resumed;
     expect(resumed.latest.viewerSeatId).toBe('A2'); expect(resumed.latest.hand.every(id => rooms.get(roomId).state.owners[id] === 'A2')).toBe(true);
+    expect(resumed.latest).not.toHaveProperty('history'); expect(resumed.announcements).toHaveLength(0);
     let set = HALF_SUITS[0];
     const first = command(sockets[0],'claim:call',{ kind:'NO_FISH',halfSuitId:set.id });
     const competing = command(sockets[4],'claim:call',{ kind:'NO_FISH',halfSuitId:HALF_SUITS[1].id });
@@ -60,7 +62,9 @@ describe('six independent socket clients', () => {
     expect(sockets[1].latest.claim.id).toBe(claimId);
     expect((await command(sockets[1],'claim:submit',{ claimId,mapping:mapping(set,'B1') })).ok).toBe(true);
     await waitFor(sockets[0],x => !!x.resolved[set.id]);
-    expect(sockets[0].latest.history.findLast(x => x.type === 'resolve').actual).toBeDefined();
+    expect(sockets[0].latest).not.toHaveProperty('history');
+    expect(sockets[0].latest.resolved[set.id]).toEqual({ awardedTeam:expect.any(String), correct:expect.any(Boolean), kind:'FISH' });
+    expect(sockets[0].announcements.findLast(x => x.type === 'resolve').actual).toBeDefined();
     for (const nextSet of HALF_SUITS.filter(x => x.id !== set.id)) {
       if (sockets[0].latest.phase === 'GAME_OVER') break;
       if (sockets[0].latest.phase === 'FORCED_ENDGAME') {

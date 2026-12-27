@@ -31,6 +31,14 @@ function throttle(req, key, max, windowMs) {
 function publish(room) {
   for (const [seatId, socket] of room.sockets) if (socket.connected) socket.emit('state:snapshot', snapshot(room.state, seatId));
 }
+function announce(room, type, state) {
+  const entry = state.history.findLast(event => event.type === (type === 'game:ask' ? 'ask' : 'resolve'));
+  if (!entry) return;
+  const payload = entry.type === 'ask'
+    ? { type: 'ask', gameId: state.gameId, actor: entry.actor, target: entry.target, cardId: entry.cardId, success: entry.success }
+    : { type: 'resolve', gameId: state.gameId, halfSuitId: entry.halfSuitId, correct: entry.correct, awardedTeam: entry.awardedTeam, submitted: entry.submitted, actual: entry.actual };
+  for (const socket of room.sockets.values()) if (socket.connected) socket.emit('game:announcement', payload);
+}
 function setState(room, state) {
   assertInvariants(state);
   room.state = state; room.touchedAt = Date.now(); publish(room);
@@ -134,6 +142,7 @@ io.on('connection', socket => {
         room.sockets = sockets;
       }
       setState(room, next);
+      if (type === 'game:ask' || type === 'claim:submit' || type === 'endgame:submit') announce(room, type, next);
       const result = { ok: true, revision: next.revision };
       room.seen.set(key, result);
       if (room.seen.size > 5000) room.seen.delete(room.seen.keys().next().value);

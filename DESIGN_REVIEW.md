@@ -12,13 +12,13 @@ The revised interface reads as a physical card game: an illustrated box lid lead
 | --- | --- | --- |
 | P1 | The six-second No Fish counter sat below the mobile table and hand. | Moved the claim sheet below the score. The clock and counter button now fit in the initial `390 × 844` viewport; the browser test checks the button's lower edge. |
 | P1 | The active ask sat below the table, slowing the next move. | Put the ask below the score, then the hand directly below the ask on an active turn. |
-| P1 | Compact seat and set text became too small on phones. | Raised mobile seat, score, set, card-label, and history text sizes; checked both `390px` and `320px` renders. |
+| P1 | Compact seat and set text became too small on phones. | Raised mobile seat, score, set, and card-label text sizes; checked both `390px` and `320px` renders. |
 | P1 | The rules dialog lacked keyboard focus management. | Focuses its close button, traps Tab, handles Escape, and returns focus to Rules. Automated browser assertions cover entry and exit. |
 | P2 | The hand's horizontal overflow was easy to miss. | Added a visible scroll cue, a keyboard-scrollable hand region, and tappable cards that select a set for the active ask. |
 | P2 | Fish and No Fish choices did not say whose owners were being assigned. | Added direct team-owner descriptions and pressed state semantics. |
 | P2 | Final card ownership was only confirmed through a browser prompt. | Added an in-page six-card ownership review and edit step before submission. |
 | P2 | Turn, claim, and result changes lacked live announcements. | Added a live status region, including assertive priority for the No Fish window, and focus on the counter action. |
-| P3 | Open history competed with the final result. | History starts collapsed at game over and remains expandable. |
+| P1 | A replayable table history let players inspect old asks. | Removed the feed and the server snapshot history. Current asks and scored-card reveals appear briefly, then disappear; reconnect does not replay them. |
 
 ## Render and functional evidence
 

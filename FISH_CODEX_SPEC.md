@@ -1,5 +1,7 @@
 # FISH — Multiplayer card game specification for Codex
 
+> **Later rule corrections take precedence throughout this document:** Victory is immediate at five points. A turn holder who runs out of cards chooses which eligible teammate inherits the turn, unless only one is eligible. There is **no table or request history for players**: accepted requests are announced only when they happen and are not replayed in snapshots or on reconnect. Internal server events may support rules and tests but must not be exposed as a player history.
+
 **Product goal:** Build a polished, browser-based, real-time implementation of our family's six-player Fish (also known as a form of Literature). A host creates a private room, shares one link with five cousins, and everybody plays from their own device without downloading an app or creating an account. The rules in this document take precedence over any other version of Fish, Go Fish, or Literature.
 
 **Implementation instruction to Codex:** Treat this as the product requirements document and acceptance contract. Implement the actual playable full-stack application, not just a UI mockup. Inspect the existing repository before choosing file locations; if it is empty, scaffold the recommended stack below. Keep the game engine independent of transport/UI, implement and test the edge cases, then build the visual experience and document deployment. Make reasonable technical decisions without changing the game rules. Clearly report any deviations or incomplete requirements.

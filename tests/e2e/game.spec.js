@@ -53,7 +53,9 @@ test('six independent browsers play, counter, reconnect and reach five on deskto
     const askButton = asker.locator('.action-panel').first().getByRole('button', { name: /^Ask / });
     await askButton.focus(); expect(await askButton.evaluate(el => document.activeElement === el)).toBe(true);
     await asker.keyboard.press('Enter');
-    for (const page of pages) await expect(page.locator('.history-entry.ask')).toHaveCount(1);
+    for (const page of pages) await expect(page.locator('.ask-flash')).toBeVisible();
+    await expect(pages[0].getByText('Table history')).toHaveCount(0);
+    await expect(asker.locator('.ask-flash')).toHaveCount(0, { timeout: 6500 });
     const callButton = pages[0].getByRole('button', { name: /^Call Fish for/ });
     await callButton.focus(); expect(await callButton.evaluate(el => document.activeElement === el)).toBe(true);
     await pages[0].keyboard.press('Enter');
@@ -67,7 +69,8 @@ test('six independent browsers play, counter, reconnect and reach five on deskto
     await pages[0].getByRole('button', { name: 'Review exact owners →' }).click();
     await expect(pages[0].locator('.assignment-review > div')).toHaveCount(6);
     await pages[0].getByRole('button', { name: 'Submit exact owners →' }).click();
-    await expect(pages[0].locator('.history-entry.resolve')).toHaveCount(1);
+    await expect(pages[0].locator('.set-token.reef, .set-token.current')).toHaveCount(1);
+    await expect(pages[0].locator('.resolve-flash .flash-cards > div')).toHaveCount(6);
     await pages[0].getByRole('button', { name: /No Fish/ }).first().click();
     await pages[0].getByRole('button', { name: /^Call No Fish for/ }).click();
     await expect(pages[1].getByRole('button', { name: 'Counter with Fish →' })).toBeVisible();
@@ -78,10 +81,11 @@ test('six independent browsers play, counter, reconnect and reach five on deskto
     for (let i=0;i<6;i++) await pages[1].locator('.assignment-card select').nth(i).selectOption('B1');
     await pages[1].getByRole('button', { name: 'Review exact owners →' }).click();
     await pages[1].getByRole('button', { name: 'Submit exact owners →' }).click();
-    await expect(pages[0].locator('.history-entry.resolve')).toHaveCount(2);
+    await expect(pages[0].locator('.set-token.reef, .set-token.current')).toHaveCount(2);
     const handCount = await pages[2].locator('.playing-card').count();
     await pages[2].reload();
     await expect(pages[2].locator('.playing-card')).toHaveCount(handCount);
+    await expect(pages[2].locator('.ask-flash, .resolve-flash')).toHaveCount(0);
     for (let i=0;i<6;i++) {
       await expect(pages[0].locator('.result-panel, .declaration, .endgame-panel').first()).toBeVisible();
       if (await pages[0].locator('.result-panel').count()) break;

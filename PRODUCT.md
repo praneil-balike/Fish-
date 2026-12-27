@@ -4,6 +4,8 @@
 
 Six relatives or friends play a private, real-time game of Fish from separate browsers. The game is about memory, asking for cards, and making exact six-card declarations. The first team to five points wins immediately.
 
+Players see an ask when it happens, then must remember it. The game provides no request history, including after reconnecting.
+
 ## Users and setting
 
 The table must work for a confident regular, a first-time cousin, and someone playing one-handed on a phone. Players arrive through a shared invitation link, choose one of six seats, and may reconnect with the same browser. Nobody creates an account. Private hands must remain private.

@@ -2,7 +2,7 @@
 
 ## Scope
 
-Landing, join, lobby, gameplay, declarations, forced endgame, history, and result. Operate mode for play; persuade mode only for the opening screen.
+Landing, join, lobby, gameplay, declarations, forced endgame, live move notices, and result. Operate mode for play; persuade mode only for the opening screen. Past requests are not replayable.
 
 ## Direction contract
 
