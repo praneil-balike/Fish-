@@ -66,6 +66,8 @@ Fish and No Fish require exact card-to-person assignments. A No Fish call opens 
 
 Bots use only their own private hand, public hand counts, and live announcements. Each bot has separate, imperfect memory and no seat credential. Bot settings and fish portraits are public; a bot's hidden beliefs and another player's cards are not.
 
+Ordinary bot asks pause for a lower-biased 10–60 seconds so players can process the table. A recently transferred card that a bot can directly ask back is the rare quick exception. Fish/No Fish calls and exact-owner submissions also include thinking time; counters remain inside the six-second Fish priority window. During a request, every public hand count has a matching face-down stack, the two seat banners light up in different colors, and the named card follows an ask/return path. A failed ask keeps its X on the table for five seconds, including when another move begins.
+
 ### Configuration
 
 Copy [`.env.example`](.env.example) only if you want to change defaults. `PORT` defaults to 3000; Render supplies it automatically. `ROOM_TTL_HOURS` defaults to 24. No database or paid infrastructure is used.

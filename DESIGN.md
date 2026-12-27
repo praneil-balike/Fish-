@@ -105,12 +105,18 @@ Paper and controls use nearly square corners (`2–4px`). Playing cards keep a s
 - **Declaration button:** Current ink fill on paper. The separate Fish / No Fish choices use a clear selected border and explanatory text.
 - **Form field:** light face stock with dark ink, solid border, persistent text label, and visible focus outline.
 - **Place card:** player name, team, hand count, and independent turn/connection labels. The active card gets a brass outline. Other hands are counts only.
+- **Face-down stack:** each occupied place card has one miniature card back for each card in that player's public count. The fan sits behind the paper name banner, and the numeric count remains readable for large stacks.
 - **Fish player portrait:** original inline SVG in a round card medallion, with six seat-specific body/fin color pairs. It accompanies a visible BOT label and preset name, so color or illustration alone never identifies an automated player. The portraits appear on lobby place cards and on the game table.
 - **Bot setup:** host controls live beside the deal action. One difficulty choice applies when filling open seats; an explicit control applies it to existing fish players. Each bot also has its own preset selector. Custom exposes seven labeled 0–100 sliders and a separate Save action so dragging does not send a burst of game commands.
 - **Playing card:** face stock, Georgia rank/suit, small set label, visible grouping gap between half-suits. Red and black jokers have distinct labels and center initials. During your turn, a card can select its set for the ask; the whole hand scrolls with keyboard or touch.
 - **Set token:** one of nine compact scoreboard pieces. Unclaimed is paper; claimed pieces use team color and A/B seals as redundant identification.
 - **Move sheet:** paper action area for the current ask, open declaration, exact assignment, forced endgame, or result. A counter clock is dark felt with tabular numerals. Exact assignments use a six-card review before final submission.
 - **Live move notice:** a short paper announcement tells all connected players which card was just requested and whether it moved. It disappears after five seconds and is not replayed on reconnect. Resolved-card owners are shown briefly when the set scores, then disappear. The interface has no move history; players remember earlier requests themselves.
+- **Ask path:** an accepted request highlights the asker in brass and the target in seafoam. A curved brass arrow carries the named card through the open felt. A miss ends with a visible X for five seconds, even if another request starts. A hit adds a seafoam return arrow; the publicly named card lifts from the target's stack, flips face up, travels to the asker, and flips face down. The announcement banner repeats the outcome in words. These marks are transient, never a replayable history.
+
+## Motion
+
+The transfer is the authored moment. Arrow direction explains the request and outcome; the card flip identifies the exact public card while it changes hands. A neighboring-seat path bends into open felt so its arrowhead and label remain legible. Motion uses only a few bounded transforms, SVG strokes, and opacity changes, with no continuous loop. Reduced-motion mode keeps the arrows, outcome label, X, and a static face-up card on a successful transfer while removing travel and flipping.
 
 ## Do's and Don'ts
 
