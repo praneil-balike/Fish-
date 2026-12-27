@@ -58,11 +58,14 @@ test('shows every card stack and makes successful and failed asks legible', asyn
     await asker.getByLabel('Which card?').selectOption(miss.cardId);
     await asker.locator('.ask-panel').getByRole('button', { name:/^Ask / }).click();
     await expect(pages[0].locator('.ask-scene.ask-no')).toBeVisible();
+    const missedAt = Date.now();
     const missedSerial = await pages[0].locator('.ask-scene.ask-no').getAttribute('data-ask-serial');
     await pages[0].waitForTimeout(1_000);
     await expect(pages[0].locator('.ask-miss-mark')).toHaveCSS('opacity', '1');
     await pages[0].screenshot({ path:'test-results/desktop-failed-ask.png', fullPage:true });
     await pages[4].screenshot({ path:'test-results/mobile-reduced-motion-failed-ask.png', fullPage:true });
+    await pages[0].waitForTimeout(Math.max(0, 3_000 - (Date.now() - missedAt)));
+    await expect(pages[0].locator(`[data-ask-serial="${missedSerial}"]`)).toBeVisible();
     await expect(pages[hit.index].locator('.ask-panel')).toBeVisible();
     await pages[hit.index].locator('.ask-panel').getByRole('button', { name:/^Ask / }).click();
     await expect(pages[0].locator(`[data-ask-serial="${missedSerial}"]`)).toBeVisible();
