@@ -39,9 +39,10 @@ function announce(room, type, state) {
     : { type: 'resolve', gameId: state.gameId, halfSuitId: entry.halfSuitId, correct: entry.correct, awardedTeam: entry.awardedTeam, submitted: entry.submitted, actual: entry.actual };
   for (const socket of room.sockets.values()) if (socket.connected) socket.emit('game:announcement', payload);
 }
-function setState(room, state) {
+function setState(room, state, announcementType = null) {
   assertInvariants(state);
-  room.state = state; room.touchedAt = Date.now(); publish(room);
+  room.state = state; room.touchedAt = Date.now(); room.actionSerial++; publish(room);
+  if (announcementType === 'game:ask' || announcementType === 'claim:submit' || announcementType === 'endgame:submit') announce(room, announcementType, state);
   if (state.phase === 'NO_FISH_GRACE') {
     const claimId = state.claim.id;
     const delay = Math.max(1, state.claim.deadlineWall - Date.now() + 2);
@@ -61,7 +62,7 @@ app.post('/api/rooms', (req, res) => {
   if (!inputName(req.body?.name)) return httpError(res, 400, 'Enter a name up to 24 characters.');
   const id = roomId(), credential = token();
   const state = createRoom(id, req.body.name);
-  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), bots: new Map(), seen: new Map(), touchedAt: Date.now() });
+  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), bots: new Map(), seen: new Map(), actionSerial: 0, touchedAt: Date.now() });
   res.status(201).json({ roomId: id, token: credential });
 });
 app.get('/api/rooms/:id', (req, res) => {
@@ -80,6 +81,46 @@ app.post('/api/rooms/:id/join', (req, res) => {
     setState(room, next); res.status(201).json({ roomId: req.params.id, token: credential });
   } catch (error) { httpError(res, 409, error.message); }
 });
+
+function applyAction(room, seatId, command, actorSocket = null) {
+  const { type, gameId } = command;
+  let next;
+  switch (type) {
+    case 'lobby:chooseSeat': next = chooseSeat(room.state, seatId, command.seatId); break;
+    case 'lobby:clearSeat': next = clearSeat(room.state, seatId, command.seatId); break;
+    case 'lobby:addBot': next = addBot(room.state, seatId, command.seatId, command.name); break;
+    case 'lobby:removeBot': next = removeBot(room.state, seatId, command.seatId); break;
+    case 'lobby:teamName': next = setTeamName(room.state, seatId, command.team, command.name); break;
+    case 'lobby:shuffleTeams': next = shuffleTeams(room.state, seatId); break;
+    case 'game:start': next = startGame(room.state, seatId); break;
+    case 'game:ask': next = ask(room.state, seatId, gameId, command.targetSeatId, command.cardId); break;
+    case 'game:chooseInheritor': next = chooseInheritor(room.state, seatId, gameId, command.targetSeatId); break;
+    case 'claim:call': next = callClaim(room.state, seatId, gameId, command.kind, command.halfSuitId); break;
+    case 'claim:submit': next = submitClaim(room.state, seatId, gameId, command.claimId, command.mapping); break;
+    case 'endgame:volunteer': next = volunteer(room.state, seatId, gameId); break;
+    case 'endgame:submit': next = submitForced(room.state, seatId, gameId, command.halfSuitId, command.mapping); break;
+    case 'game:rematch': next = rematch(room.state, seatId); break;
+    default: throw new Error('Unknown command.');
+  }
+  if (type === 'lobby:chooseSeat') {
+    if (!actorSocket) throw new Error('Only a connected human can change seats.');
+    for (const [credentialHash, id] of room.tokens) if (id === seatId) room.tokens.set(credentialHash, command.seatId);
+    room.sockets.delete(seatId); room.sockets.set(command.seatId, actorSocket);
+    actorSocket.data.seatId = command.seatId;
+  }
+  if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
+  if (type === 'lobby:addBot') room.bots.set(command.seatId, { seatId: command.seatId });
+  if (type === 'lobby:removeBot') room.bots.delete(command.seatId);
+  if (type === 'lobby:shuffleTeams') {
+    const moves = next.history.at(-1).moves;
+    for (const [credentialHash, id] of room.tokens) room.tokens.set(credentialHash, moves[id]);
+    const sockets = new Map(); for (const [id, client] of room.sockets) { const destination = moves[id]; client.data.seatId = destination; sockets.set(destination, client); }
+    room.sockets = sockets;
+    room.bots = new Map([...room.bots].map(([id, bot]) => [moves[id], { ...bot, seatId: moves[id] }]));
+  }
+  setState(room, next, type);
+  return { ok: true, revision: next.revision };
+}
 
 io.use((socket, next) => {
   try {
@@ -109,46 +150,12 @@ io.on('connection', socket => {
       const graceCounter = room.state.phase === 'NO_FISH_GRACE' && command?.type === 'claim:call' && command?.kind === 'FISH';
       if (rejected.count >= 80 && !graceCounter) throw Object.assign(new Error('Too many rejected commands. Please wait a moment.'), { code: 'RATE_LIMITED' });
       if (!command || typeof command !== 'object' || Array.isArray(command) || JSON.stringify(command).length > 10000) throw new Error('Invalid command.');
-      const { type, commandId, gameId } = command;
+      const { type, commandId } = command;
       if (typeof type !== 'string' || typeof commandId !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(commandId)) throw new Error('Invalid command.');
       if (room.sockets.get(seatId)?.id !== socket.id) throw new Error('This connection was replaced.');
       const key = `${seatId}:${commandId}`;
       if (room.seen.has(key)) { reply(room.seen.get(key)); return; }
-      let next, previous = room.state;
-      switch (type) {
-        case 'lobby:chooseSeat': next = chooseSeat(previous, seatId, command.seatId); break;
-        case 'lobby:clearSeat': next = clearSeat(previous, seatId, command.seatId); break;
-        case 'lobby:addBot': next = addBot(previous, seatId, command.seatId, command.name); break;
-        case 'lobby:removeBot': next = removeBot(previous, seatId, command.seatId); break;
-        case 'lobby:teamName': next = setTeamName(previous, seatId, command.team, command.name); break;
-        case 'lobby:shuffleTeams': next = shuffleTeams(previous, seatId); break;
-        case 'game:start': next = startGame(previous, seatId); break;
-        case 'game:ask': next = ask(previous, seatId, gameId, command.targetSeatId, command.cardId); break;
-        case 'game:chooseInheritor': next = chooseInheritor(previous, seatId, gameId, command.targetSeatId); break;
-        case 'claim:call': next = callClaim(previous, seatId, gameId, command.kind, command.halfSuitId); break;
-        case 'claim:submit': next = submitClaim(previous, seatId, gameId, command.claimId, command.mapping); break;
-        case 'endgame:volunteer': next = volunteer(previous, seatId, gameId); break;
-        case 'endgame:submit': next = submitForced(previous, seatId, gameId, command.halfSuitId, command.mapping); break;
-        case 'game:rematch': next = rematch(previous, seatId); break;
-        default: throw new Error('Unknown command.');
-      }
-      if (type === 'lobby:chooseSeat') {
-        for (const [credentialHash, id] of room.tokens) if (id === seatId) room.tokens.set(credentialHash, command.seatId);
-        room.sockets.delete(seatId); room.sockets.set(command.seatId, socket); socket.data.seatId = command.seatId;
-      }
-      if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
-      if (type === 'lobby:addBot') room.bots.set(command.seatId, { seatId: command.seatId });
-      if (type === 'lobby:removeBot') room.bots.delete(command.seatId);
-      if (type === 'lobby:shuffleTeams') {
-        const moves = next.history.at(-1).moves;
-        for (const [credentialHash, id] of room.tokens) room.tokens.set(credentialHash, moves[id]);
-        const sockets = new Map(); for (const [id, client] of room.sockets) { const destination = moves[id]; client.data.seatId = destination; sockets.set(destination, client); }
-        room.sockets = sockets;
-        room.bots = new Map([...room.bots].map(([id, bot]) => [moves[id], { ...bot, seatId: moves[id] }]));
-      }
-      setState(room, next);
-      if (type === 'game:ask' || type === 'claim:submit' || type === 'endgame:submit') announce(room, type, next);
-      const result = { ok: true, revision: next.revision };
+      const result = applyAction(room, seatId, command, socket);
       room.seen.set(key, result);
       if (room.seen.size > 5000) room.seen.delete(room.seen.keys().next().value);
       reply(result);
