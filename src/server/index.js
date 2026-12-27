@@ -39,7 +39,7 @@ function announce(room, type, state) {
     ? { type: 'ask', gameId: state.gameId, actor: entry.actor, target: entry.target, cardId: entry.cardId, success: entry.success }
     : { type: 'resolve', gameId: state.gameId, halfSuitId: entry.halfSuitId, correct: entry.correct, awardedTeam: entry.awardedTeam, submitted: entry.submitted, actual: entry.actual };
   for (const socket of room.sockets.values()) if (socket.connected) socket.emit('game:announcement', payload);
-  for (const bot of room.bots.values()) bot.brain.observe(structuredClone(payload));
+  for (const bot of room.bots.values()) bot.brain.observe(structuredClone(payload), snapshot(room.state, bot.seatId));
 }
 function setState(room, state, announcementType = null) {
   assertInvariants(state);

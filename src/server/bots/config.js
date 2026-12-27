@@ -7,6 +7,7 @@ const preset = (memoryHalfLife, observationProbability, deductionIterations, ran
   randomMoveProbability, declarationAwareness, delayRangeMs,
   relevantSetRetention: 1.25, successfulTransferRetention: 1.4, failedRequestRetention: 0.85,
   directInvolvementRetention: 1.3, memoryReinforcement: 0.2,
+  maxMemoryRecords: 200,
   handSizeReasoningStrength: 0.4, probabilityNoise: 0.2, temperature: 1,
   requestWeights: Object.freeze({ success: 1, setProgress: 0.5, information: 0.35, turnControl: 0.3, disclosure: -0.25, urgency: 0.4 }),
   fishConfidenceThreshold: 0.78, noFishConfidenceThreshold: 0.86, riskTolerance: 0.3,

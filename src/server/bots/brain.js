@@ -1,4 +1,5 @@
 import { botConfig, DEFAULT_BOT_DIFFICULTY, newBotRandom } from './config.js';
+import { createBotMemory } from './memory.js';
 
 const choice = (items, random) => items[Math.min(items.length - 1, Math.floor(random() * items.length))];
 const openSets = view => view.sets.filter(set => !view.resolved[set.id]);
@@ -27,11 +28,12 @@ function chooseDeclaration(view, random) {
 
 export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, random = newBotRandom() } = {}) {
   const config = botConfig(difficulty);
-  let observedRequests = 0;
+  const memory = createBotMemory(config, random);
   return {
     difficulty,
-    observe(event) { if (event?.type === 'ask') observedRequests++; },
-    observedRequestCount() { return observedRequests; },
+    observe(event, view) { memory.observe(event, view); },
+    observedRequestCount() { return memory.requestCount(); },
+    recall() { return memory.recall(); },
     decide(view) {
       const me = view.viewerSeatId, team = me[0];
       if (view.phase === 'PLAYING') {
