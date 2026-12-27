@@ -64,6 +64,52 @@ describe('six independent socket clients', () => {
     if (room.state.history.some(event => event.type === 'ask')) expect([...room.bots.values()].some(bot => bot.brain.observedRequestCount() > 0)).toBe(true);
     expect(socket.latest).not.toHaveProperty('history');
   });
+  it('finishes a live one-human, five-bot table at five points', async () => {
+    const created = await post('/api/rooms', { name:'Host' });
+    const socket = await connect(created.roomId, created.token), room = rooms.get(created.roomId);
+    room.botOptions = { delayMs:0, seed:73 };
+    expect((await command(socket, 'lobby:fillBots', { difficulty:'Normal' })).ok).toBe(true);
+    expect((await command(socket, 'game:start')).ok).toBe(true);
+    for (let step = 0; step < 200 && room.state.phase !== 'GAME_OVER'; step++) {
+      const before = room.state.revision, phase = room.state.phase;
+      if (phase === 'PLAYING') {
+        const set = HALF_SUITS.find(candidate => !room.state.resolved[candidate.id]);
+        await command(socket, 'claim:call', { kind:'FISH', halfSuitId:set.id });
+      } else if (phase === 'DECLARING' && room.state.claim.claimantSeatId === socket.latest.viewerSeatId) {
+        const set = HALF_SUITS.find(candidate => candidate.id === room.state.claim.halfSuitId);
+        await command(socket, 'claim:submit', { claimId:room.state.claim.id, mapping:mapping(set, socket.latest.viewerSeatId) });
+      } else await new Promise(resolve => setTimeout(resolve, 5));
+      if (room.state.revision === before) await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(room.state.phase).toBe('GAME_OVER');
+    expect(Math.max(...Object.values(socket.latest.scores))).toBe(5);
+    expect(room.botErrors).toEqual([]);
+    expect(socket.latest).not.toHaveProperty('history');
+  }, 15_000);
+  it('keeps mixed rooms isolated and reconnects a human without replaying bot observations', async () => {
+    const first = await post('/api/rooms', { name:'First' });
+    const second = await post('/api/rooms', { name:'Second' });
+    const hostA = await connect(first.roomId, first.token);
+    const hostB = await connect(second.roomId, second.token);
+    rooms.get(first.roomId).botOptions = { delayMs:0, seed:5 };
+    rooms.get(second.roomId).botOptions = { delayMs:0, seed:7 };
+    expect((await command(hostA, 'lobby:fillBots')).ok).toBe(true);
+    expect((await command(hostB, 'lobby:fillBots')).ok).toBe(true);
+    expect((await command(hostA, 'game:start')).ok).toBe(true);
+    expect((await command(hostB, 'game:start')).ok).toBe(true);
+    const gameA = hostA.latest.gameId, gameB = hostB.latest.gameId;
+    expect(gameA).not.toBe(gameB);
+    hostA.disconnect();
+    await waitFor(hostB, state => state.gameId === gameB);
+    const resumed = await connect(first.roomId, first.token);
+    expect(resumed.latest.gameId).toBe(gameA);
+    expect(resumed.latest.viewerSeatId).toBe('A1');
+    expect(resumed.latest).not.toHaveProperty('history');
+    expect(resumed.announcements).toEqual([]);
+    expect(rooms.get(first.roomId).bots.size).toBe(5);
+    expect(rooms.get(second.roomId).bots.size).toBe(5);
+    expect(rooms.get(second.roomId).state.gameId).toBe(gameB);
+  });
   it('cancels a pending bot request when a human declaration changes the phase', async () => {
     const host = await post('/api/rooms', { name:'Host' });
     const socket = await connect(host.roomId, host.token), room = rooms.get(host.roomId);
