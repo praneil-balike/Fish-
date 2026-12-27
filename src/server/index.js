@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
+import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, fillBots, configureBot, configureBots, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
 import { SEAT_IDS } from '../shared/cards.js';
 import { snapshot } from './projection.js';
 import { createBotController, clearBotTimer, clearBotTimers, resetBotBrain, reconcileBots } from './bots/controller.js';
@@ -98,7 +98,10 @@ function applyAction(room, seatId, command, actorSocket = null) {
   switch (type) {
     case 'lobby:chooseSeat': next = chooseSeat(room.state, seatId, command.seatId); break;
     case 'lobby:clearSeat': next = clearSeat(room.state, seatId, command.seatId); break;
-    case 'lobby:addBot': next = addBot(room.state, seatId, command.seatId, command.name); break;
+    case 'lobby:addBot': next = addBot(room.state, seatId, command.seatId, command.name, command.difficulty, command.sliders); break;
+    case 'lobby:fillBots': next = fillBots(room.state, seatId, command.difficulty, command.sliders); break;
+    case 'lobby:configureBot': next = configureBot(room.state, seatId, command.seatId, command.difficulty, command.sliders); break;
+    case 'lobby:configureBots': next = configureBots(room.state, seatId, command.difficulty, command.sliders); break;
     case 'lobby:removeBot': next = removeBot(room.state, seatId, command.seatId); break;
     case 'lobby:teamName': next = setTeamName(room.state, seatId, command.team, command.name); break;
     case 'lobby:shuffleTeams': next = shuffleTeams(room.state, seatId); break;
@@ -119,7 +122,11 @@ function applyAction(room, seatId, command, actorSocket = null) {
     actorSocket.data.seatId = command.seatId;
   }
   if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
-  if (type === 'lobby:addBot') room.bots.set(command.seatId, createBotController(command.seatId, room.botOptions));
+  const botController = id => { const occupant = next.seats.find(x => x.id === id); return createBotController(id, { ...room.botOptions, difficulty:occupant.botDifficulty, sliders:occupant.botSliders }); };
+  if (type === 'lobby:addBot' || type === 'lobby:configureBot') { clearBotTimer(room.bots.get(command.seatId)); room.bots.set(command.seatId, botController(command.seatId)); }
+  if (type === 'lobby:fillBots' || type === 'lobby:configureBots') for (const occupant of next.seats.filter(x => x.isBot)) {
+    clearBotTimer(room.bots.get(occupant.id)); room.bots.set(occupant.id, botController(occupant.id));
+  }
   if (type === 'lobby:removeBot') { clearBotTimer(room.bots.get(command.seatId)); room.bots.delete(command.seatId); }
   if (type === 'lobby:shuffleTeams') {
     const moves = next.history.at(-1).moves;

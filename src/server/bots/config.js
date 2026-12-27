@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { normalizeBotOptions } from '../../shared/bot-options.js';
 
 // The same parameter shape is used by every bot. Phase 1 uses the action and
 // timing fields; memory, belief, and strategy fields are reserved for Phases 2–3.
@@ -23,7 +24,31 @@ export const BOT_PRESETS = Object.freeze({
 });
 
 export const DEFAULT_BOT_DIFFICULTY = 'Normal';
-export const botConfig = difficulty => BOT_PRESETS[difficulty] || BOT_PRESETS[DEFAULT_BOT_DIFFICULTY];
+export function botConfig(difficulty = DEFAULT_BOT_DIFFICULTY, sliders = null) {
+  const selected = normalizeBotOptions(difficulty, sliders);
+  if (selected.difficulty !== 'Custom') return BOT_PRESETS[selected.difficulty];
+  const values = selected.sliders;
+  const scale = key => values[key] / 100;
+  const memory = scale('memory'), deduction = scale('deduction'), intuition = scale('intuition');
+  const judgment = scale('judgment'), awareness = scale('awareness'), risk = scale('risk'), speed = scale('speed');
+  const base = BOT_PRESETS.Normal;
+  const minimumDelay = Math.round(4000 - 3500 * speed), maximumDelay = Math.round(9000 - 7000 * speed);
+  return Object.freeze({ ...base,
+    memoryHalfLife:memory === 1 ? Infinity : Math.round(2 + 48 * memory ** 2),
+    observationProbability:0.55 + 0.45 * memory,
+    deductionIterations:Math.round(12 * deduction),
+    handSizeReasoningStrength:0.1 + 0.9 * intuition,
+    probabilityNoise:0.5 * (1 - intuition),
+    randomMoveProbability:0.4 * (1 - judgment),
+    temperature:1.8 - 1.3 * judgment,
+    requestWeights:Object.freeze(Object.fromEntries(Object.entries(base.requestWeights).map(([key, weight]) => [key, weight * (0.4 + 1.2 * judgment)]))),
+    declarationAwareness:0.4 + 0.6 * awareness,
+    fishConfidenceThreshold:0.62 + 0.31 * judgment,
+    noFishConfidenceThreshold:0.70 + 0.27 * judgment,
+    riskTolerance:0.05 + 0.9 * risk,
+    delayRangeMs:Object.freeze([minimumDelay, Math.max(minimumDelay, maximumDelay)])
+  });
+}
 
 // A small independent RNG per bot keeps tests repeatable without a production
 // RNG seed or hidden deck order entering the bot's decision input.

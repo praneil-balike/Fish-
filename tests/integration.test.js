@@ -14,6 +14,20 @@ async function table() { const host = await post('/api/rooms', { name:'Host' });
 const mapping = (set, seat) => Object.fromEntries(set.cards.map(id => [id,seat]));
 
 describe('six independent socket clients', () => {
+  it('validates host bot settings and exposes no bot credentials', async () => {
+    const host = await post('/api/rooms', { name:'Host' });
+    const socket = await connect(host.roomId, host.token);
+    expect((await command(socket, 'lobby:fillBots', { difficulty:'Impossible' })).ok).toBe(false);
+    expect((await command(socket, 'lobby:fillBots', { difficulty:'Custom', sliders:{ speed:50 } })).ok).toBe(false);
+    expect(socket.latest.seats.filter(seat => seat.isBot)).toHaveLength(0);
+    expect((await command(socket, 'lobby:fillBots', { difficulty:'Hard' })).ok).toBe(true);
+    await waitFor(socket, state => state.seats.filter(seat => seat.isBot).length === 5);
+    expect(rooms.get(host.roomId).tokens.size).toBe(1);
+    expect(socket.latest.seats.filter(seat => seat.isBot).every(seat => seat.botDifficulty === 'Hard' && seat.botSliders === null)).toBe(true);
+    expect((await command(socket, 'lobby:configureBot', { seatId:'B1', difficulty:'Expert' })).ok).toBe(true);
+    await waitFor(socket, state => state.seats.find(seat => seat.id === 'B1').botDifficulty === 'Expert');
+    expect(rooms.get(host.roomId).bots.get('B1').config.memoryHalfLife).toBe(Infinity);
+  });
   it('reserves bot seats without human credentials and preserves them through a lobby shuffle', async () => {
     const host = await post('/api/rooms', { name:'Host' });
     const socket = await connect(host.roomId, host.token);

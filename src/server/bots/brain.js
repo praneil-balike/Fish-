@@ -21,8 +21,7 @@ function guessOwners(view, set, team, random, belief, config) {
   ]));
 }
 
-export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, random = newBotRandom() } = {}) {
-  const config = botConfig(difficulty);
+export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, config = botConfig(difficulty), random = newBotRandom() } = {}) {
   const memory = createBotMemory(config, random);
   const beliefs = view => estimateBeliefs(view, memory.recall(), config, memory.requestCount());
   return {

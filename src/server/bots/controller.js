@@ -5,13 +5,15 @@ const seatSeed = (seed, seatId) => [...seatId].reduce((value, char) => Math.imul
 
 export function createBotController(seatId, options = {}) {
   const difficulty = options.difficulty || DEFAULT_BOT_DIFFICULTY;
+  const sliders = options.sliders || null;
+  const config = botConfig(difficulty, sliders);
   const random = options.seed === undefined ? newBotRandom() : seededRandom(seatSeed(options.seed, seatId));
-  return { seatId, difficulty, random, brain: createBotBrain({ difficulty, random }), timer: null };
+  return { seatId, difficulty, sliders, config, random, brain: createBotBrain({ difficulty, config, random }), timer: null };
 }
 
 export function clearBotTimer(bot) { if (bot?.timer) clearTimeout(bot.timer); if (bot) bot.timer = null; }
 export function clearBotTimers(room) { for (const bot of room.bots.values()) clearBotTimer(bot); }
-export function resetBotBrain(bot) { clearBotTimer(bot); bot.brain = createBotBrain({ difficulty:bot.difficulty, random:bot.random }); }
+export function resetBotBrain(bot) { clearBotTimer(bot); bot.brain = createBotBrain({ difficulty:bot.difficulty, config:bot.config, random:bot.random }); }
 
 // This is a server adapter, allowed to inspect room lifecycle state. The brain
 // receives only getView(seatId), an allowlisted per-player projection.
@@ -23,7 +25,7 @@ export function reconcileBots(room, { getView, dispatch, isCurrent }) {
     const view = getView(bot.seatId);
     const action = bot.brain.decide(view);
     if (!action) continue;
-    const [minimum, maximum] = botConfig(bot.difficulty).delayRangeMs;
+    const [minimum, maximum] = bot.config.delayRangeMs;
     const delay = room.botOptions?.delayMs ?? Math.floor(minimum + bot.random() * (maximum - minimum));
     if (phase === 'NO_FISH_GRACE' && Date.now() + delay >= view.claim.deadlineWall - 50) continue;
     bot.timer = setTimeout(() => {

@@ -6,7 +6,7 @@ export function snapshot(s, viewerSeatId, clock = Date.now) {
   return {
     roomId: s.roomId, gameId: s.gameId, revision: s.revision, phase: s.phase, serverTime: clock(),
     viewerSeatId, hostSeatId: s.hostSeatId, teamNames: { ...s.teamNames },
-    seats: s.seats.map(x => ({ id: x.id, team: x.team, name: x.name, connected: x.connected, isBot: x.isBot, count: s.phase === 'LOBBY' ? 0 : count(s, x.id) })),
+    seats: s.seats.map(x => ({ id: x.id, team: x.team, name: x.name, connected: x.connected, isBot: x.isBot, botDifficulty:x.isBot ? x.botDifficulty : null, botSliders:x.isBot ? x.botSliders : null, count: s.phase === 'LOBBY' ? 0 : count(s, x.id) })),
     hand, legalCards: legalCards(s, viewerSeatId), activeSeatId: s.activeSeatId, pendingTurnSeatId: s.pendingTurnSeatId,
     scores: scores(s), resolved: Object.fromEntries(Object.entries(s.resolved).map(([id, result]) => [id, { awardedTeam: result.awardedTeam, correct: result.correct, kind: result.kind }])),
     claim: s.claim && { id: s.claim.id, kind: s.claim.kind, halfSuitId: s.claim.halfSuitId,
