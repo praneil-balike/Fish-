@@ -2,6 +2,8 @@
 
 A private, six-player, real-time Fish card game. The frontend and Socket.IO server run from **one Node.js process** in production. Each person needs only a browser and the room invitation link.
 
+The tabletop visual system is documented in [`DESIGN.md`](DESIGN.md). The project-local Impeccable design skill is installed in [`.agents/skills/impeccable`](.agents/skills/impeccable); [`DESIGN_REVIEW.md`](DESIGN_REVIEW.md) records the desktop and mobile critique and revisions.
+
 ## Run locally
 
 Requires Node.js 20 or newer and npm.
@@ -26,7 +28,7 @@ The browser test uses an installed Google Chrome and writes desktop/mobile game 
 
 ## Deploy on Render's free web service
 
-1. Push this repository to your own GitHub repository. The included [`render.yaml`](render.yaml) defines **one** Node web service on the free plan with build command `npm ci && npm run build`, start command `npm start`, and health check `/api/health`.
+1. Push this repository to your own GitHub repository. The included [`render.yaml`](render.yaml) defines **one** Node web service on the free plan with build command `npm ci --include=dev && npm run build`, start command `npm start`, and health check `/api/health`.
 2. In [Render](https://dashboard.render.com/), create a **Blueprint** from that repository and review the service. No database, payment method, environment secret, or second hosting instance is required by the app. Keep a single instance because rooms live in the Node process.
 3. When deployment is live, open its HTTPS URL, create a room, and send the **Copy invite** link to five people. Each can join from their own phone or computer without an account. The host's machine does not need to stay on.
 4. Check `https://<your-service>.onrender.com/api/health` for `{"ok":true}`. Direct room links and Socket.IO use that same origin, including WSS under HTTPS.

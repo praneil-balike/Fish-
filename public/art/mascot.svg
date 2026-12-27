@@ -1,11 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 390" role="img" aria-label="A curious reef fish carrying a playing card">
-<defs><linearGradient id="sea" x2="0" y2="1"><stop stop-color="#2e9aa4"/><stop offset="1" stop-color="#115264"/></linearGradient><linearGradient id="fish" x2="0" y2="1"><stop stop-color="#ffd98c"/><stop offset="1" stop-color="#fb927b"/></linearGradient></defs>
-<circle cx="255" cy="190" r="163" fill="#1a687b" opacity=".55"/><circle cx="255" cy="190" r="140" fill="url(#sea)" stroke="#9be0d4" stroke-width="4" opacity=".6"/>
-<g fill="none" stroke="#a3e7db" stroke-width="4" opacity=".65"><circle cx="99" cy="91" r="10"/><circle cx="113" cy="54" r="5"/><circle cx="409" cy="86" r="8"/><circle cx="390" cy="50" r="4"/><circle cx="376" cy="300" r="12"/><circle cx="118" cy="309" r="7"/></g>
-<path d="M75 320q-13-56 9-111m-8 71q-29-23-32-55m39 42q28-17 30-48M423 326q-24-65-6-118m5 71q29-21 30-52m-36 34q-23-19-24-43" fill="none" stroke="#45bca9" stroke-width="13" stroke-linecap="round"/>
-<g transform="rotate(-14 334 188)"><rect x="293" y="125" width="87" height="126" rx="9" fill="#fff4d8" stroke="#17333e" stroke-width="5"/><text x="308" y="157" fill="#ab263f" font-size="29" font-family="Georgia">A</text><text x="319" y="209" fill="#ab263f" font-size="48" font-family="Georgia">♥</text></g>
-<path d="M178 180q-57-51-75-24 24 32 7 64 38 20 75-8" fill="#ffbd81" stroke="#173f4c" stroke-width="6"/><path d="M246 115q-10-45-36-48-5 38 9 64M240 272q-7 39 17 53 16-23 12-57" fill="#f7cf68" stroke="#173f4c" stroke-width="6"/>
-<path d="M147 186q35-79 123-80 85 4 108 86-31 82-111 89-80 2-120-95Z" fill="url(#fish)" stroke="#173f4c" stroke-width="7"/>
-<path d="M199 118q-5 67 8 148M236 108q-7 83 5 171M278 109q-7 85 5 166" stroke="#fff1c4" stroke-width="13" opacity=".75"/>
-<circle cx="319" cy="162" r="18" fill="#fffdf2" stroke="#173f4c" stroke-width="5"/><circle cx="325" cy="165" r="8" fill="#173f4c"/><path d="M341 211q18 10 32-1" fill="none" stroke="#173f4c" stroke-width="5" stroke-linecap="round"/><path d="M349 241q-20 36 2 40" fill="none" stroke="#173f4c" stroke-width="8" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" role="img" aria-labelledby="title desc">
+<title id="title">The Reef Club fish</title><desc id="desc">An illustrated fish carrying an ace playing card, drawn in ink and limited color.</desc>
+<defs><pattern id="scales" width="28" height="20" patternUnits="userSpaceOnUse"><path d="M0 0q7 12 14 0q7 12 14 0" fill="none" stroke="#234943" stroke-width="2" opacity=".35"/></pattern></defs>
+<g fill="none" stroke="#e9d9ad" stroke-width="3" stroke-linecap="round" opacity=".75"><path d="M42 77c24-11 47-8 63 4M28 103c13-5 25-7 38-5M456 37c36-15 71-10 102 11M500 67c20-4 41-1 59 8M63 395c21-9 49-6 66 5M462 411c22 10 53 10 80-2"/><circle cx="69" cy="177" r="11"/><circle cx="93" cy="143" r="5"/><circle cx="535" cy="188" r="9"/><circle cx="512" cy="154" r="4"/></g>
+<g transform="rotate(12 451 254)"><rect x="391" y="132" width="135" height="194" rx="7" fill="#fcf3de" stroke="#183a40" stroke-width="7"/><rect x="404" y="145" width="109" height="168" rx="2" fill="none" stroke="#b9a779" stroke-width="2"/><text x="414" y="179" fill="#b4453c" font-size="33" font-family="Georgia,serif" font-weight="bold">A</text><text x="456" y="254" text-anchor="middle" fill="#b4453c" font-size="72" font-family="Georgia,serif">♥</text><text x="505" y="303" text-anchor="end" fill="#b4453c" font-size="20" font-family="Georgia,serif">A</text></g>
+<path d="M192 244C137 192 101 196 77 207c35 39 36 77 6 121 51 13 88-3 121-40" fill="#d6a85e" stroke="#183a40" stroke-width="8" stroke-linejoin="round"/>
+<path d="M241 184c-19-42-15-83 9-105 24 24 39 55 42 94M285 357c-6 44 6 74 34 88 25-30 29-64 18-91" fill="#d7a961" stroke="#183a40" stroke-width="8" stroke-linejoin="round"/>
+<path d="M174 251c26-74 105-116 194-96 53 12 90 51 106 106-24 74-85 117-165 116-68-1-116-41-135-126Z" fill="#e8b977" stroke="#183a40" stroke-width="9" stroke-linejoin="round"/>
+<path d="M174 251c26-74 105-116 194-96 53 12 90 51 106 106-24 74-85 117-165 116-68-1-116-41-135-126Z" fill="url(#scales)"/>
+<path d="M219 187c-3 66 11 122 38 168M266 161c-2 91 16 163 46 212M321 153c3 102 19 164 44 210" fill="none" stroke="#f8e7b9" stroke-width="18" opacity=".82"/>
+<path d="M271 240c-4 32 4 57 24 73-32 9-52-8-61-30" fill="#f2d19a" stroke="#183a40" stroke-width="6" stroke-linejoin="round"/>
+<path d="M392 217c-12-30-3-58 18-76 19 14 29 38 25 70" fill="#ca765b" stroke="#183a40" stroke-width="7"/>
+<circle cx="397" cy="238" r="22" fill="#fcf3de" stroke="#183a40" stroke-width="6"/><circle cx="405" cy="241" r="10" fill="#183a40"/><circle cx="409" cy="237" r="3" fill="#fcf3de"/>
+<path d="M438 290c13 8 24 7 34-3" fill="none" stroke="#183a40" stroke-width="6" stroke-linecap="round"/>
+<path d="M362 324c15 27 42 44 69 45" fill="none" stroke="#183a40" stroke-width="5" stroke-linecap="round"/>
+<path d="M203 273c-9-9-21-14-34-13M122 284c18 2 31-1 42-7" fill="none" stroke="#183a40" stroke-width="5" stroke-linecap="round"/>
+<path d="M222 388c66 33 145 34 211-3" fill="none" stroke="#e9d9ad" stroke-width="4" stroke-linecap="round" opacity=".7"/>
 </svg>
