@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARDS, HALF_SUITS, SEAT_IDS, CARD_BY_ID } from '../src/shared/cards.js';
-import { createRoom, startGame, ask, legalCards, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, scores, count, assertInvariants, rematch } from '../src/shared/engine.js';
+import { createRoom, joinSeat, addBot, removeBot, shuffleTeams, startGame, ask, legalCards, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, scores, count, assertInvariants, rematch } from '../src/shared/engine.js';
 
 const clock = (ms = 1000) => ({ now: () => ms, wall: () => 1_700_000_000_000 + ms });
 function game() { let s = createRoom('room', 'Host'); s.seats.forEach((x, i) => { x.name = `P${i}`; x.connected = true; }); return startGame(s, 'A1', () => 0); }
@@ -8,6 +8,31 @@ const actual = (s, setId) => Object.fromEntries(HALF_SUITS.find(x => x.id === se
 const mapped = (setId, owner) => Object.fromEntries(HALF_SUITS.find(x => x.id === setId).cards.map(id => [id, owner]));
 function distribute(s, bySet) { for (const [setId, owner] of Object.entries(bySet)) for (const id of HALF_SUITS.find(x => x.id === setId).cards) s.owners[id] = owner; return s; }
 function resolveWith(s, actor, setId, mapping, kind = 'FISH') { s = callClaim(s, actor, s.gameId, kind, setId, clock()); if (kind === 'NO_FISH') s = expireGrace(s, s.claim.id, clock(7000)); return submitClaim(s, actor, s.gameId, s.claim.id, mapping, clock(7000)); }
+
+describe('bot seat infrastructure', () => {
+  it('lets only the host add or remove a bot in an open lobby seat', () => {
+    let s = createRoom('bots', 'Host');
+    expect(() => addBot(s, 'B1', 'B1')).toThrow();
+    s = addBot(s, 'A1', 'B1', 'Mackerel');
+    expect(s.seats.find(x => x.id === 'B1')).toMatchObject({ name: 'Mackerel', connected: true, isBot: true });
+    expect(() => joinSeat(s, 'B1', 'Human')).toThrow();
+    expect(() => removeBot(s, 'B1', 'B1')).toThrow();
+    s = removeBot(s, 'A1', 'B1');
+    expect(s.seats.find(x => x.id === 'B1')).toMatchObject({ name: null, connected: false, isBot: false });
+    expect(joinSeat(s, 'B1', 'Human').seats.find(x => x.id === 'B1').isBot).toBe(false);
+  });
+  it('keeps bot identity through shuffle and rematch', () => {
+    let s = createRoom('bots', 'Host'); s.seats[0].connected = true;
+    for (const id of SEAT_IDS.slice(1)) s = addBot(s, 'A1', id);
+    s = shuffleTeams(s, 'A1', () => 0);
+    expect(s.seats.filter(x => x.isBot)).toHaveLength(5);
+    s = startGame(s, s.hostSeatId, () => 0);
+    expect(assertInvariants(s)).toBe(true);
+    for (const set of HALF_SUITS.slice(0, 5)) { s = distribute(s, { [set.id]: s.hostSeatId }); s = resolveWith(s, s.hostSeatId, set.id, mapped(set.id, s.hostSeatId)); }
+    s = rematch(s, s.hostSeatId);
+    expect(s.seats.filter(x => x.isBot)).toHaveLength(5);
+  });
+});
 
 describe('catalog, deal and asks', () => {
   it('has 54 unique cards in nine disjoint sets and deals six hands of nine', () => { const s = game(); expect(new Set(CARDS.map(x => x.id)).size).toBe(54); expect(HALF_SUITS).toHaveLength(9); expect(HALF_SUITS.every(x => x.cards.length === 6)).toBe(true); expect(SEAT_IDS.map(id => count(s, id))).toEqual([9,9,9,9,9,9]); expect(assertInvariants(s)).toBe(true); });

@@ -19,7 +19,7 @@ const unique = (s, type, data) => { event(s, type, data); return bump(s); };
 export function createRoom(roomId, name) {
   check(nameOk(name), 'BAD_NAME', 'Enter a name up to 24 characters.');
   return { roomId, gameId: null, hostSeatId: 'A1', phase: 'LOBBY', revision: 1,
-    seats: SEAT_IDS.map(id => ({ id, team: id[0], name: id === 'A1' ? name.trim() : null, connected: false })),
+    seats: SEAT_IDS.map(id => ({ id, team: id[0], name: id === 'A1' ? name.trim() : null, connected: false, isBot: false })),
     teamNames: { A: 'Reef', B: 'Current' }, activeSeatId: null, pendingTurnSeatId: null,
     owners: {}, resolved: {}, claim: null, finalDeclarerSeatId: null, history: [] };
 }
@@ -28,15 +28,33 @@ export function joinSeat(state, id, name) {
   check(s.phase === 'LOBBY', 'GAME_STARTED', 'This game has already started.');
   check(SEAT_IDS.includes(id) && !s.seats.find(x => x.id === id).name, 'SEAT_TAKEN', 'Choose an open seat.');
   check(nameOk(name), 'BAD_NAME', 'Enter a name up to 24 characters.');
-  const occupant = s.seats.find(x => x.id === id); occupant.name = name.trim(); occupant.connected = false;
+  const occupant = s.seats.find(x => x.id === id); occupant.name = name.trim(); occupant.connected = false; occupant.isBot = false;
   return unique(s, 'join', { seatId: id, name: occupant.name });
+}
+export function addBot(state, actor, id, name = `Bot ${id}`) {
+  const s = clone(state); host(s, actor);
+  check(s.phase === 'LOBBY', 'BAD_PHASE', 'Bots can be added only in the lobby.');
+  check(SEAT_IDS.includes(id) && !s.seats.find(x => x.id === id).name, 'SEAT_TAKEN', 'Choose an open seat.');
+  check(nameOk(name), 'BAD_NAME', 'Use a bot name up to 24 characters.');
+  const occupant = s.seats.find(x => x.id === id);
+  occupant.name = name.trim(); occupant.connected = true; occupant.isBot = true;
+  return unique(s, 'addBot', { seatId: id });
+}
+export function removeBot(state, actor, id) {
+  const s = clone(state); host(s, actor);
+  check(s.phase === 'LOBBY', 'BAD_PHASE', 'Bots can be removed only in the lobby.');
+  check(SEAT_IDS.includes(id) && s.seats.find(x => x.id === id).isBot, 'NOT_BOT', 'Choose a bot seat.');
+  const occupant = s.seats.find(x => x.id === id);
+  occupant.name = null; occupant.connected = false; occupant.isBot = false;
+  return unique(s, 'removeBot', { seatId: id });
 }
 export function chooseSeat(state, actor, id) {
   const s = clone(state); seat(s, actor);
   check(s.phase === 'LOBBY', 'BAD_PHASE', 'Seats can change only in the lobby.');
   check(SEAT_IDS.includes(id) && !s.seats.find(x => x.id === id).name, 'SEAT_TAKEN', 'Choose an open seat.');
   const from = s.seats.find(x => x.id === actor), to = s.seats.find(x => x.id === id);
-  to.name = from.name; to.connected = from.connected; from.name = null; from.connected = false;
+  to.name = from.name; to.connected = from.connected; to.isBot = from.isBot;
+  from.name = null; from.connected = false; from.isBot = false;
   if (s.hostSeatId === actor) s.hostSeatId = id;
   return unique(s, 'seat', { from: actor, to: id });
 }
@@ -45,8 +63,8 @@ export function clearSeat(state, actor, id) {
   check(s.phase === 'LOBBY', 'BAD_PHASE', 'Seats can be cleared only in the lobby.');
   check(id !== actor && SEAT_IDS.includes(id), 'BAD_SEAT', 'Choose another occupied seat.');
   const target = s.seats.find(x => x.id === id);
-  check(target.name && !target.connected, 'CONNECTED', 'Only disconnected seats can be cleared.');
-  target.name = null;
+  check(target.name && !target.connected && !target.isBot, 'CONNECTED', 'Only disconnected human seats can be cleared.');
+  target.name = null; target.isBot = false;
   return unique(s, 'clear', { seatId: id });
 }
 export function setTeamName(state, actor, team, name) {
@@ -57,9 +75,9 @@ export function setTeamName(state, actor, team, name) {
 export function shuffleTeams(state, actor, rng = randomInt) {
   const s = clone(state); host(s, actor);
   check(s.phase === 'LOBBY', 'BAD_PHASE', 'Teams can be shuffled only in the lobby.');
-  const occupied = s.seats.filter(x => x.name).map(x => ({ name: x.name, connected: x.connected, old: x.id }));
+  const occupied = s.seats.filter(x => x.name).map(x => ({ name: x.name, connected: x.connected, isBot: x.isBot, old: x.id }));
   for (let i = occupied.length - 1; i > 0; i--) { const j = rng(i + 1); [occupied[i], occupied[j]] = [occupied[j], occupied[i]]; }
-  s.seats.forEach((x, i) => { x.name = occupied[i]?.name ?? null; x.connected = occupied[i]?.connected ?? false; });
+  s.seats.forEach((x, i) => { x.name = occupied[i]?.name ?? null; x.connected = occupied[i]?.connected ?? false; x.isBot = occupied[i]?.isBot ?? false; });
   const moves = Object.fromEntries(occupied.map((x, i) => [x.old, SEAT_IDS[i]]));
   s.hostSeatId = moves[actor];
   return unique(s, 'shuffle', { moves });
@@ -181,7 +199,7 @@ export function rematch(state, actor) {
 }
 export function assertInvariants(s) {
   if (s.phase === 'LOBBY') return true;
-  check(s.seats.length === 6 && s.seats.every((x, i) => x.id === SEAT_IDS[i]), 'INVARIANT', 'Seats changed.');
+  check(s.seats.length === 6 && s.seats.every((x, i) => x.id === SEAT_IDS[i] && typeof x.isBot === 'boolean' && (!x.isBot || x.connected)), 'INVARIANT', 'Seats changed.');
   check(Object.keys(s.owners).length === 54, 'INVARIANT', 'Deck size changed.');
   for (const set of HALF_SUITS) for (const id of set.cards) check(s.resolved[set.id] ? s.owners[id] === null : SEAT_IDS.includes(s.owners[id]), 'INVARIANT', 'Card ownership invalid.');
   const total = SEAT_IDS.reduce((n, id) => n + count(s, id), 0);

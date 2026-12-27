@@ -14,6 +14,25 @@ async function table() { const host = await post('/api/rooms', { name:'Host' });
 const mapping = (set, seat) => Object.fromEntries(set.cards.map(id => [id,seat]));
 
 describe('six independent socket clients', () => {
+  it('reserves bot seats without human credentials and preserves them through a lobby shuffle', async () => {
+    const host = await post('/api/rooms', { name:'Host' });
+    const socket = await connect(host.roomId, host.token);
+    for (const id of SEAT_IDS.slice(1)) expect((await command(socket, 'lobby:addBot', { seatId:id, name:`Bot ${id}` })).ok).toBe(true);
+    await waitFor(socket, state => state.seats.filter(seat => seat.isBot).length === 5);
+    expect((await post(`/api/rooms/${host.roomId}/join`, { name:'Intruder', seatId:'B1' })).status).toBe(409);
+    expect(rooms.get(host.roomId).tokens.size).toBe(1);
+    expect((await command(socket, 'lobby:removeBot', { seatId:'B1' })).ok).toBe(true);
+    await waitFor(socket, state => !state.seats.find(seat => seat.id === 'B1').name);
+    expect((await command(socket, 'lobby:addBot', { seatId:'B1' })).ok).toBe(true);
+    expect((await command(socket, 'lobby:shuffleTeams')).ok).toBe(true);
+    await waitFor(socket, state => state.seats.filter(seat => seat.isBot).length === 5 && state.viewerSeatId === state.hostSeatId);
+    const room = rooms.get(host.roomId);
+    expect([...room.bots.keys()].sort()).toEqual(socket.latest.seats.filter(seat => seat.isBot).map(seat => seat.id).sort());
+    expect(socket.latest).not.toHaveProperty('history');
+    expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase === 'PLAYING');
+    expect(socket.latest.seats.every(seat => seat.count === 9)).toBe(true);
+  });
   it('plays through a five-point victory, arbitrates simultaneous calls, reconnects, protects hands and rematches', async () => {
     const { roomId, sockets, tokens } = await table();
     expect((await post(`/api/rooms/${roomId}/join`, { name:'Seventh', seatId:'A1' })).status).toBe(409);

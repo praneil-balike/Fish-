@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createRoom, joinSeat, chooseSeat, clearSeat, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
+import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
 import { SEAT_IDS } from '../shared/cards.js';
 import { snapshot } from './projection.js';
 
@@ -61,7 +61,7 @@ app.post('/api/rooms', (req, res) => {
   if (!inputName(req.body?.name)) return httpError(res, 400, 'Enter a name up to 24 characters.');
   const id = roomId(), credential = token();
   const state = createRoom(id, req.body.name);
-  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), seen: new Map(), touchedAt: Date.now() });
+  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), bots: new Map(), seen: new Map(), touchedAt: Date.now() });
   res.status(201).json({ roomId: id, token: credential });
 });
 app.get('/api/rooms/:id', (req, res) => {
@@ -118,6 +118,8 @@ io.on('connection', socket => {
       switch (type) {
         case 'lobby:chooseSeat': next = chooseSeat(previous, seatId, command.seatId); break;
         case 'lobby:clearSeat': next = clearSeat(previous, seatId, command.seatId); break;
+        case 'lobby:addBot': next = addBot(previous, seatId, command.seatId, command.name); break;
+        case 'lobby:removeBot': next = removeBot(previous, seatId, command.seatId); break;
         case 'lobby:teamName': next = setTeamName(previous, seatId, command.team, command.name); break;
         case 'lobby:shuffleTeams': next = shuffleTeams(previous, seatId); break;
         case 'game:start': next = startGame(previous, seatId); break;
@@ -135,11 +137,14 @@ io.on('connection', socket => {
         room.sockets.delete(seatId); room.sockets.set(command.seatId, socket); socket.data.seatId = command.seatId;
       }
       if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
+      if (type === 'lobby:addBot') room.bots.set(command.seatId, { seatId: command.seatId });
+      if (type === 'lobby:removeBot') room.bots.delete(command.seatId);
       if (type === 'lobby:shuffleTeams') {
         const moves = next.history.at(-1).moves;
         for (const [credentialHash, id] of room.tokens) room.tokens.set(credentialHash, moves[id]);
         const sockets = new Map(); for (const [id, client] of room.sockets) { const destination = moves[id]; client.data.seatId = destination; sockets.set(destination, client); }
         room.sockets = sockets;
+        room.bots = new Map([...room.bots].map(([id, bot]) => [moves[id], { ...bot, seatId: moves[id] }]));
       }
       setState(room, next);
       if (type === 'game:ask' || type === 'claim:submit' || type === 'endgame:submit') announce(room, type, next);

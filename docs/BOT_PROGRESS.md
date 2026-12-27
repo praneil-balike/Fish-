@@ -3,9 +3,9 @@
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).
-- Milestone: Phase 0 planning. No bot implementation has been written yet.
+- Milestone: Phase 1a bot-seat occupancy and host lobby commands implemented. Decision controllers are not yet active.
 - Plan: `docs/BOT_IMPLEMENTATION_PLAN.md`.
-- State: the existing app is unchanged and runnable. The next action is to commit these two planning documents, then begin Phase 1 with bot seat occupancy and an information-isolated bot interface.
+- State: existing human-only games remain runnable. A host can add/remove bot seats through Socket.IO commands, and a table with one human plus five bot seats can be dealt, but those bots cannot act until the next milestone. The next action is to commit this seat checkpoint, then implement the information-isolated bot view and action controller.
 
 ## Architecture decisions
 
@@ -27,22 +27,25 @@
 
 - Inspected engine, server, projection, lobby, tests, and Render deployment config.
 - Created the dedicated feature branch and this Phase 0 documentation.
+- Phase 0 docs committed as `0d8be87`.
+- Phase 1a: `isBot` seat field, host-only `addBot`/`removeBot` engine actions and server commands, bot seat registry, shuffle remapping, private human credential separation, public bot labels in the projection, and tests for bot occupancy/start/rematch/shuffle.
 
 ## Remaining work, in order
 
-1. Commit Phase 0 documents before any implementation code.
-2. Add explicit bot seats and host-only lobby add/remove actions. Preserve seat choice, team shuffle, rematch, and credential semantics.
-3. Introduce shared command dispatch and private bot view/decision boundary.
-4. Implement basic legal bot actions, cancellable scheduling, and accelerated full-game tests; checkpoint after each meaningful step.
-5. Continue Phases 2–5 from the plan. Do not merge to `main` while incomplete.
+1. Commit Phase 1a seat infrastructure and this progress update.
+2. Introduce shared command dispatch and private bot view/decision boundary. Avoid giving a bot access to `RoomState` or internal history.
+3. Implement basic legal bot actions, cancellable scheduling, and accelerated full-game tests; checkpoint after each meaningful step.
+4. Continue Phases 2–5 from the plan. Do not merge to `main` while incomplete.
 
 ## Tests and known risks
 
 - Baseline on this branch: `npm test` passed 19/19 tests; `npm run build` passed (Vite 6.4.6). No source files have changed.
+- Phase 1a: `npm test` passed 22/22 tests; `npm run build` passed. No browser test was run because bot lobby controls are not visible yet.
 - Current internal `RoomState.history` is required by the existing shuffle mapping and server announcements. It must not be passed to bots or public snapshots.
+- Bots currently occupy seats but do not make decisions; bot games started through commands will pause on the first bot turn. This is expected until Phase 1b and must not reach `main`.
 - A bot that only asks can deadlock an all-bot game; Phase 1 needs a declaration fallback and forced-endgame handling.
 - Timer scheduling must account for server-owned No Fish grace expiry and must not dispatch commands from stale game revisions.
 
 ## Exact next action for a fresh session
 
-Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm Phase 0 docs are committed. Then implement the Phase 1 bot-seat infrastructure with tests, update this file, and commit a runnable checkpoint. Do not work on `main` or deploy yet.
+Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm Phase 1a is committed. Refactor human command dispatch into a single validated server action function, then build a bot controller that receives only `snapshot(state, botSeatId)` and live public announcements. Start with legal requests, inheritance, claim submission, and forced declarations; add cancellation guards and full-game tests. Update this file and checkpoint after each working milestone. Do not work on `main` or deploy yet.
