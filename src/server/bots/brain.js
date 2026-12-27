@@ -1,17 +1,23 @@
 import { botConfig, DEFAULT_BOT_DIFFICULTY, newBotRandom } from './config.js';
 import { createBotMemory } from './memory.js';
+import { estimateBeliefs } from './belief.js';
 
 const choice = (items, random) => items[Math.min(items.length - 1, Math.floor(random() * items.length))];
 const openSets = view => view.sets.filter(set => !view.resolved[set.id]);
 const myCardsIn = (view, set) => set.cards.filter(card => view.hand.includes(card.id));
-const otherPlayers = (view, team) => view.seats.filter(seat => seat.team === team);
+const otherPlayers = (view, team) => view.seats.filter(seat => seat.team === team && seat.count > 0);
 
-function guessOwners(view, set, team, random) {
+function guessOwners(view, set, team, random, belief, config) {
   const candidates = otherPlayers(view, team);
   return Object.fromEntries(set.cards.map(card => [card.id,
     team === view.viewerSeatId[0] && view.hand.includes(card.id)
       ? view.viewerSeatId
-      : choice(candidates, random).id
+      : (() => {
+        const probabilities = belief.cards[card.id]?.probabilities || {};
+        const bestProbability = Math.max(...candidates.map(seat => probabilities[seat.id] || 0));
+        const best = candidates.filter(seat => (probabilities[seat.id] || 0) === bestProbability);
+        return choice(random() < config.probabilityNoise ? candidates : best, random).id;
+      })()
   ]));
 }
 
@@ -29,6 +35,7 @@ function chooseDeclaration(view, random) {
 export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, random = newBotRandom() } = {}) {
   const config = botConfig(difficulty);
   const memory = createBotMemory(config, random);
+  const beliefs = view => estimateBeliefs(view, memory.recall(), config, memory.requestCount());
   return {
     difficulty,
     observe(event, view) { memory.observe(event, view); },
@@ -56,14 +63,14 @@ export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, random = n
       }
       if (view.phase === 'DECLARING' && view.claim.claimantSeatId === me) {
         const set = view.sets.find(item => item.id === view.claim.halfSuitId);
-        return { type: 'claim:submit', claimId: view.claim.id, mapping: guessOwners(view, set, view.claim.assertedTeamId, random) };
+        return { type: 'claim:submit', claimId: view.claim.id, mapping: guessOwners(view, set, view.claim.assertedTeamId, random, beliefs(view), config) };
       }
       if (view.phase === 'FORCED_ENDGAME') {
         if (!view.seats.some(seat => seat.team === team && seat.count > 0)) return null;
         if (!view.finalDeclarerSeatId) return { type: 'endgame:volunteer' };
         if (view.finalDeclarerSeatId !== me) return null;
         const set = choice(openSets(view), random);
-        return set ? { type: 'endgame:submit', halfSuitId: set.id, mapping: guessOwners(view, set, team, random) } : null;
+        return set ? { type: 'endgame:submit', halfSuitId: set.id, mapping: guessOwners(view, set, team, random, beliefs(view), config) } : null;
       }
       return null;
     }

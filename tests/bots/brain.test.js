@@ -40,6 +40,14 @@ describe('information-isolated basic bot brain', () => {
     expect(Object.values(action.mapping).every(id => id[0] === 'B')).toBe(true);
     for (const id of view.hand.filter(id => HALF_SUITS[0].cards.includes(id))) expect(action.mapping[id]).toBe(actor);
   });
+  it('uses a remembered public transfer when assigning an unknown card', () => {
+    let state = game(); const bot = createBotBrain({ difficulty:'Expert', random:() => 0.5 });
+    const privateView = snapshot(state, 'B1');
+    const cardId = HALF_SUITS[0].cards.find(id => !privateView.hand.includes(id));
+    bot.observe({ type:'ask', actor:'B2', target:'A2', cardId, success:true }, privateView);
+    state = callClaim(state, 'B1', state.gameId, 'FISH', HALF_SUITS[0].id);
+    expect(bot.decide(snapshot(state, 'B1')).mapping[cardId]).toBe('B2');
+  });
   it('handles a counter, inheritance, and forced declarations from snapshots', () => {
     let state = game(); state = callClaim(state, 'A1', state.gameId, 'NO_FISH', HALF_SUITS[0].id);
     expect(createBotBrain({ random: () => 0 }).decide(snapshot(state, 'B1'))).toMatchObject({ type:'claim:call', kind:'FISH', halfSuitId:HALF_SUITS[0].id });
