@@ -31,4 +31,21 @@ describe('bot controller lifecycle', () => {
     expect(dispatches).toBe(0);
     clearBotTimers(room);
   });
+  it('only schedules a Fish counter when its reaction fits the six-second window', async () => {
+    const bot = createBotController('B1', { seed:3 });
+    bot.brain.decide = () => ({ type:'claim:call', kind:'FISH', halfSuitId:'S_LOW' });
+    const room = { state:{ phase:'NO_FISH_GRACE', gameId:'game', claim:{ id:'claim' } }, actionSerial:1,
+      botOptions:{ delayMs:15 }, bots:new Map([['B1',bot]]), botErrors:[] };
+    let dispatches = 0;
+    const adapter = { getView:() => ({ phase:'NO_FISH_GRACE', claim:{ id:'claim', deadlineWall:Date.now() + 100 } }),
+      dispatch:() => dispatches++, isCurrent:() => true };
+    reconcileBots(room, adapter);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(dispatches).toBe(1);
+    room.actionSerial++;
+    const tooLate = { ...adapter, getView:() => ({ phase:'NO_FISH_GRACE', claim:{ id:'claim', deadlineWall:Date.now() + 20 } }) };
+    reconcileBots(room, tooLate);
+    await new Promise(resolve => setTimeout(resolve, 25));
+    expect(dispatches).toBe(1);
+  });
 });

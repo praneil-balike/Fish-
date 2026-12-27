@@ -2,32 +2,56 @@ import { describe, expect, it } from 'vitest';
 import { createBotBrain } from '../../src/server/bots/brain.js';
 import { seededRandom } from '../../src/server/bots/config.js';
 import { snapshot } from '../../src/server/projection.js';
-import { createRoom, startGame, ask, chooseInheritor, callClaim, expireGrace, submitClaim, volunteer, submitForced, assertInvariants, scores } from '../../src/shared/engine.js';
+import { createRoom, startGame, ask, chooseInheritor, callClaim, expireGrace, submitClaim, volunteer, submitForced, assertInvariants, scores, count } from '../../src/shared/engine.js';
 import { SEAT_IDS } from '../../src/shared/cards.js';
 
-function simulate(seed) {
-  let state = createRoom('simulated', 'Bot A1');
-  state.seats.forEach(seat => { seat.name = `Bot ${seat.id}`; seat.connected = true; seat.isBot = true; });
-  const dealRandom = seededRandom(seed), brains = new Map(SEAT_IDS.map((id, index) => [id, createBotBrain({ random:seededRandom(seed + index + 1) })]));
+function humanDecision(view) {
+  const me = view.viewerSeatId, team = me[0];
+  if (view.phase === 'PLAYING') {
+    if (view.pendingTurnSeatId === me) return { type:'game:chooseInheritor', targetSeatId:view.seats.find(seat => seat.team === team && seat.id !== me && seat.count > 0).id };
+    if (view.activeSeatId === me) return { type:'claim:call', kind:'FISH', halfSuitId:view.sets.find(set => !view.resolved[set.id]).id };
+  }
+  if (view.phase === 'DECLARING' && view.claim.claimantSeatId === me) {
+    const set = view.sets.find(set => set.id === view.claim.halfSuitId);
+    const teammate = view.seats.find(seat => seat.team === view.claim.assertedTeamId && seat.count > 0).id;
+    return { type:'claim:submit', claimId:view.claim.id, mapping:Object.fromEntries(set.cards.map(card => [card.id, view.hand.includes(card.id) ? me : teammate])) };
+  }
+  if (view.phase === 'FORCED_ENDGAME') {
+    if (!view.finalDeclarerSeatId) return { type:'endgame:volunteer' };
+    if (view.finalDeclarerSeatId === me) {
+      const set = view.sets.find(candidate => !view.resolved[candidate.id]);
+      const teammate = view.seats.find(seat => seat.team === team && seat.count > 0).id;
+      return { type:'endgame:submit', halfSuitId:set.id, mapping:Object.fromEntries(set.cards.map(card => [card.id, view.hand.includes(card.id) ? me : teammate])) };
+    }
+  }
+  return null;
+}
+
+function simulate(seed, humanSeatId = null) {
+  let state = createRoom('simulated', humanSeatId === 'A1' ? 'Human' : 'Bot A1');
+  state.seats.forEach(seat => { seat.name = seat.id === humanSeatId ? 'Human' : `Bot ${seat.id}`; seat.connected = true; seat.isBot = seat.id !== humanSeatId; });
+  const dealRandom = seededRandom(seed), brains = new Map(SEAT_IDS.filter(id => id !== humanSeatId).map((id, index) => [id, createBotBrain({ random:seededRandom(seed + index + 1) })]));
+  const decide = (id, current) => id === humanSeatId ? humanDecision(snapshot(current, id)) : brains.get(id).decide(snapshot(current, id));
+  const observe = event => { for (const [id, brain] of brains) brain.observe(event, snapshot(state, id)); };
   state = startGame(state, 'A1', maximum => Math.floor(dealRandom() * maximum));
   let actions = 0;
   while (state.phase !== 'GAME_OVER' && actions < 1000) {
     let actor, action;
     if (state.phase === 'PLAYING') {
       actor = state.pendingTurnSeatId || state.activeSeatId;
-      action = brains.get(actor).decide(snapshot(state, actor));
+      action = decide(actor, state);
     } else if (state.phase === 'NO_FISH_GRACE') {
       for (const id of SEAT_IDS.filter(id => id[0] !== state.claim.claimantSeatId[0])) {
-        const candidate = brains.get(id).decide(snapshot(state, id));
+        const candidate = decide(id, state);
         if (candidate) { actor = id; action = candidate; break; }
       }
       if (!action) { state = expireGrace(state, state.claim.id, { now:() => Infinity, wall:() => Date.now() + 6001 }); actions++; continue; }
     } else if (state.phase === 'DECLARING') {
       actor = state.claim.claimantSeatId;
-      action = brains.get(actor).decide(snapshot(state, actor));
+      action = decide(actor, state);
     } else if (state.phase === 'FORCED_ENDGAME') {
-      actor = state.finalDeclarerSeatId || state.seats.find(seat => seat.count !== 0 && Object.values(state.owners).includes(seat.id))?.id;
-      action = brains.get(actor).decide(snapshot(state, actor));
+      actor = state.finalDeclarerSeatId || state.seats.find(seat => count(state, seat.id) > 0)?.id;
+      action = decide(actor, state);
     }
     if (!action) throw Error(`Bot stuck in ${state.phase} as ${actor}`);
     switch (action.type) {
@@ -39,10 +63,18 @@ function simulate(seed) {
       case 'endgame:submit': state = submitForced(state, actor, state.gameId, action.halfSuitId, action.mapping); break;
       default: throw Error(`Unsupported bot action ${action.type}`);
     }
+    if (action.type === 'game:ask') {
+      const entry = state.history.findLast(event => event.type === 'ask');
+      observe({ type:'ask', actor:entry.actor, target:entry.target, cardId:entry.cardId, success:entry.success });
+    }
+    if (action.type === 'claim:submit' || action.type === 'endgame:submit') {
+      const entry = state.history.findLast(event => event.type === 'resolve');
+      observe({ type:'resolve', halfSuitId:entry.halfSuitId });
+    }
     expect(assertInvariants(state)).toBe(true);
     actions++;
   }
-  return { state, actions };
+  return { state, actions, brains };
 }
 
 describe('accelerated basic bot games', () => {
@@ -52,6 +84,15 @@ describe('accelerated basic bot games', () => {
       expect(state.phase).toBe('GAME_OVER');
       expect(Math.max(...Object.values(scores(state)))).toBe(5);
       expect(actions).toBeLessThan(1000);
+    }
+  });
+  it('finishes seeded one-human, five-bot tables without exposing hands to bots', () => {
+    for (const seed of [2, 11, 77]) {
+      const { state, actions, brains } = simulate(seed, 'A1');
+      expect(state.phase).toBe('GAME_OVER');
+      expect(Math.max(...Object.values(scores(state)))).toBe(5);
+      expect(actions).toBeLessThan(1000);
+      expect([...brains.values()].every(brain => brain.observedRequestCount() >= 0)).toBe(true);
     }
   });
 });

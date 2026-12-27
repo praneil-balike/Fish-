@@ -3,7 +3,7 @@
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).
-- Milestone: Phase 3a initial strategic request scoring and six-card declaration confidence are implemented. Player-facing bot controls and calibration remain unfinished.
+- Milestone: Phase 3b mixed-game and priority validation is complete. Player-facing bot controls and calibration remain unfinished.
 - Plan: `docs/BOT_IMPLEMENTATION_PLAN.md`.
 - State: existing human-only games remain runnable. A host can add/remove bot seats through Socket.IO commands; bots act automatically. Each bot uses separate imperfect memory and bounded beliefs for choices. Requests use weighted scores and softmax; declarations use a conservative six-owner confidence bound with awareness and risk variation. Lobby bot controls are absent.
 
@@ -41,12 +41,14 @@
 - Phase 2b: `belief.js` estimates current card owners from surviving observations, the bot's exact hand, public counts, and bounded deduction passes. Recent transfers and failed asks can be exact; older evidence is softened for imperfect bots. Expert can retain direct transfers when observation and memory are perfect. Legal asks create set-participation evidence without naming another card. Lightweight hand-size capacity propagation and proportional scaling are bounded. Declaration mappings now use these beliefs, with preset uncertainty. Six targeted tests added.
 - Phase 2b committed as `0670a65` and pushed to `origin/feature/human-like-bots`.
 - Phase 3a: `strategy.js` scores every legal card/target request using success probability, set progress, information, turn control, disclosure, and score urgency. Stable softmax and preset random-move chance select requests. Declarations use a Fréchet/union lower bound across six exact owner marginals, awareness, separate Fish/No Fish thresholds, risk tolerance, and forced-call fallback. Nonactive bots can notice high-confidence calls at meaningful server action transitions. Preset risk/hand-size strength now vary. Bot brains reset on rematch; lifecycle timer tests added.
+- Phase 3a committed as `cc29c44` and pushed to `origin/feature/human-like-bots`.
+- Phase 3b: accelerated simulations now deliver only live public observations to independent bot brains. Added complete one-human/five-bot game simulations, a counter-window scheduling test, and room deletion/action-serial/rematch timer checks. Adjusted a live integration assertion so a bot's valid immediate declaration need not imply an earlier ask.
 
 ## Remaining work, in order
 
-1. Add a full mixed human/bot game integration test, direct six-second bot counter timing test, and broader seeded simulation metrics. Validate difficulty configuration at add time.
+1. Validate host-selected difficulty and Custom parameters at the server boundary; expose bot difficulty in the public lobby projection.
 2. Implement Phase 4 lobby controls: fill empty seats, add/remove bots, preset and Custom settings, clear bot labels/avatars, and responsive/keyboard behavior.
-3. Run Phase 5 benchmark/calibration and full release gate before merging to `main`.
+3. Run Phase 5 benchmark/calibration, live mixed-room full-game checks, and the full release gate before merging to `main`.
 
 ## Tests and known risks
 
@@ -58,13 +60,14 @@
 - Phase 2a: `npm test` passed 33/33 tests; `npm run build` passed; `git diff --check` passed. No browser test was run for the server-only memory change.
 - Phase 2b: `npm test` passed 39/39 tests; `npm run build` passed; `git diff --check` passed. Browser test not rerun; no UI changed.
 - Phase 3a: `npm test` passed 45/45 tests; `npm run build` passed; `git diff --check` passed. Strategy and timer tests pass; existing browser flow not rerun yet.
+- Phase 3b: `npm test` passed 47/47 tests; `npm run build` passed; `git diff --check` passed. Full mixed/all-bot games run in the deterministic pure-engine harness; live integration still covers bot actions, counters, reconnection, and stale timers in parts.
 - Current internal `RoomState.history` is required by the existing shuffle mapping and server announcements. It must not be passed to bots or public snapshots.
 - The strategy uses heuristic marginal beliefs and a conservative bound, but has not been calibrated through substantial match benchmarks. Normal must be playtested for fallibility; Expert must not be assumed to have perfect deduction. Do not merge to `main` until UI and release gates pass.
-- Host-only bot add/remove is exposed as a Socket.IO command for tests, not in the lobby UI. Live room tests cover a bot turn and timer cancellation; accelerated complete games currently use a headless pure-engine harness. Full mixed-game lifecycle and Render performance remain untested.
+- Host-only bot add/remove is exposed as a Socket.IO command for tests, not in the lobby UI. Live room tests cover a bot turn and timer cancellation; accelerated complete games use a headless pure-engine harness. A full live Socket.IO mixed-game lifecycle and Render performance remain untested.
 - `room.botOptions = { delayMs, seed }` is an internal in-memory test injection only; there is no production HTTP or socket route for it. `room.botErrors` is bounded to 20 diagnostics and never projected to clients.
 - Basic bots already have a declaration fallback and forced-endgame handling, but full mixed-game lifecycle and performance are not yet validated.
 - The belief model uses bounded marginal probabilities. Declaration confidence uses a conservative joint lower bound rather than multiplying independent marginals.
 
 ## Exact next action for a fresh session
 
-Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm the Phase 3a strategy checkpoint is committed and pushed on `feature/human-like-bots`. Next add full mixed-game and six-second counter tests, then validate host-selected difficulty and implement lobby bot controls. Keep all bot decisions behind the private snapshot/public observation boundary. Update this file and commit after each milestone. Do not work on `main` or deploy yet.
+Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm the Phase 3b validation checkpoint is committed and pushed on `feature/human-like-bots`. Next validate host-selected preset/Custom configuration and expose bot metadata in the public projection, then implement lobby controls. Keep bot decisions behind the private snapshot/public observation boundary. Update this file and commit after each milestone. Do not work on `main` or deploy yet.
