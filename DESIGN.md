@@ -105,6 +105,7 @@ Paper and controls use nearly square corners (`2–4px`). Playing cards keep a s
 - **Declaration button:** Current ink fill on paper. The separate Fish / No Fish choices use a clear selected border and explanatory text.
 - **Form field:** light face stock with dark ink, solid border, persistent text label, and visible focus outline.
 - **Place card:** player name, team, hand count, and independent turn/connection labels. The active card gets a brass outline. Other hands are counts only.
+- **Ask target:** during your turn, each opponent with cards has a clickable place card. Its TARGET stamp and seafoam outline match the ask sheet selector. Keyboard users can focus and choose the same banners; teammates and empty hands remain ordinary place cards.
 - **Face-down stack:** each occupied place card has one miniature card back for each card in that player's public count. The fan sits behind the paper name banner, and the numeric count remains readable for large stacks.
 - **Fish player portrait:** original inline SVG in a round card medallion, with six seat-specific body/fin color pairs. It accompanies a visible BOT label and preset name, so color or illustration alone never identifies an automated player. The portraits appear on lobby place cards and on the game table.
 - **Bot setup:** host controls live beside the deal action. One difficulty choice applies when filling open seats; an explicit control applies it to existing fish players. Each bot also has its own preset selector. Custom exposes seven labeled 0–100 sliders and a separate Save action so dragging does not send a burst of game commands.
@@ -116,7 +117,7 @@ Paper and controls use nearly square corners (`2–4px`). Playing cards keep a s
 
 ## Motion
 
-The transfer is the authored moment. Arrow direction explains the request and outcome; the card flip identifies the exact public card while it changes hands. A printed ticket labels the request without appearing to be another card. A neighboring-seat path bends into open felt so its arrowhead and label remain legible. Motion uses only a few bounded transforms, SVG strokes, and opacity changes, with no continuous loop. Reduced-motion mode keeps the arrows, outcome label, X, and a static face-up card on a successful transfer while removing travel and flipping.
+The transfer is the authored moment. Arrow direction explains the request and outcome; the card flip identifies the exact public card while it changes hands. A printed ticket labels the request without appearing to be another card. Neighboring banners route from their inward edges through the felt, so narrow gaps cannot reverse the arrow. Motion uses only a few bounded transforms, SVG strokes, and opacity changes, with no continuous loop. Reduced-motion mode keeps the arrows, outcome label, X, and a static face-up card on a successful transfer while removing travel and flipping.
 
 ## Do's and Don'ts
 

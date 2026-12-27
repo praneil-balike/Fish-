@@ -87,14 +87,17 @@ function Landing({ name, setName, create, busy, error }) {
 }
 function Game({ state, socket, connection, connectionError, announcement, failedAsks, leave }) {
   const [error, setError] = useState(''), [busy, setBusy] = useState(false), [showRules, setShowRules] = useState(false), [copied, setCopied] = useState(false);
-  const [selectedSetId, setSelectedSetId] = useState('');
+  const [selectedSetId, setSelectedSetId] = useState(''), [selectedTargetId, setSelectedTargetId] = useState('');
   const rulesButton = useRef(null);
   const poolRef = useRef(null);
   const viewer = state.viewerSeatId, invite = `${location.origin}/room/${state.roomId}`;
+  const canAsk = state.phase === 'PLAYING' && state.activeSeatId === viewer && !state.pendingTurnSeatId;
+  const opponents = state.seats.filter(seat => seat.team !== viewer[0] && seat.count > 0);
+  const targetId = opponents.some(seat => seat.id === selectedTargetId) ? selectedTargetId : opponents[0]?.id || '';
   const currentAsk = announcement?.type === 'ask' && announcement.gameId === state.gameId ? announcement : null;
   const visibleFailedAsks = failedAsks.filter(event => event.gameId === state.gameId && event.serial !== currentAsk?.serial);
   const highlightedAsk = currentAsk || visibleFailedAsks.at(-1) || null;
-  useEffect(() => setSelectedSetId(''), [state.gameId]);
+  useEffect(() => { setSelectedSetId(''); setSelectedTargetId(''); }, [state.gameId]);
   async function send(type, data = {}) { if (!socket?.connected || busy) return; setBusy(true); setError(''); try { const response = await new Promise(resolve => socket.timeout(8000).emit('command', { type, commandId: crypto.randomUUID(), gameId: state.gameId, ...data }, (err, result) => resolve(err ? { ok: false, error: 'Connection timed out. Check the table before trying again.' } : result))); if (!response.ok) setError(response.error); } catch (e) { setError(publicError(e)); } finally { setBusy(false); } }
   async function copyInvite() { try { await navigator.clipboard.writeText(invite); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch { window.prompt('Copy your private invite link:', invite); } }
   const scores = state.scores;
@@ -107,10 +110,10 @@ function Game({ state, socket, connection, connectionError, announcement, failed
     {state.phase === 'LOBBY' ? <Lobby state={state} viewer={viewer} send={send} busy={busy} copyInvite={copyInvite} copied={copied} invite={invite}/> : <div className="game-layout">
       <section className="table-column" aria-label="Game table">
         <div className="scoreboard"><div className="score-side reef"><span><b className="team-seal">A</b>{state.teamNames.A}</span><strong>{scores.A}</strong></div><div className="score-middle">FIRST TO FIVE</div><div className="score-side current"><strong>{scores.B}</strong><span>{state.teamNames.B}<b className="team-seal">B</b></span></div></div>
-        <div className="pool" ref={poolRef}><div className="pool-top"><span>THE TABLE</span><span>{Object.keys(state.resolved).length} of 9 sets claimed</span></div><div className="seat-ring">{seatOrderFor(viewer).map(id => <Seat key={id} id={id} state={state} own={id === viewer} ask={highlightedAsk}/>)}</div>{visibleFailedAsks.map(event => <AskTrace key={event.serial} poolRef={poolRef} announcement={event}/>)}{currentAsk && <AskTrace key={currentAsk.serial} poolRef={poolRef} announcement={currentAsk}/>}<div className="pool-center"><img src="/art/reel-stamp.svg" alt=""/><h2>{state.phase === 'GAME_OVER' ? `${state.teamNames[scores.A >= 5 ? 'A' : 'B']} wins!` : state.pendingTurnSeatId ? `${nameOf(state, state.pendingTurnSeatId)} chooses who goes next` : state.phase === 'FORCED_ENDGAME' ? 'Final declarations' : state.phase === 'NO_FISH_GRACE' ? 'Counter window open' : state.phase === 'DECLARING' ? 'A set is being declared' : state.activeSeatId === viewer ? 'Your turn' : `${nameOf(state, state.activeSeatId)}’s turn`}</h2></div></div>
-        <SetBoard state={state}/><Hand state={state} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId} canSelect={state.phase === 'PLAYING' && state.activeSeatId === viewer && !state.pendingTurnSeatId}/>
+        <div className="pool" ref={poolRef}><div className="pool-top"><span>THE TABLE</span><span>{Object.keys(state.resolved).length} of 9 sets claimed</span></div><div className="seat-ring">{seatOrderFor(viewer).map(id => <Seat key={id} id={id} state={state} own={id === viewer} ask={highlightedAsk} canTarget={canAsk && opponents.some(seat => seat.id === id)} targetSelected={canAsk && targetId === id} onSelectTarget={setSelectedTargetId}/>)}</div>{visibleFailedAsks.map(event => <AskTrace key={event.serial} poolRef={poolRef} announcement={event}/>)}{currentAsk && <AskTrace key={currentAsk.serial} poolRef={poolRef} announcement={currentAsk}/>}<div className="pool-center"><img src="/art/reel-stamp.svg" alt=""/><h2>{state.phase === 'GAME_OVER' ? `${state.teamNames[scores.A >= 5 ? 'A' : 'B']} wins!` : state.pendingTurnSeatId ? `${nameOf(state, state.pendingTurnSeatId)} chooses who goes next` : state.phase === 'FORCED_ENDGAME' ? 'Final declarations' : state.phase === 'NO_FISH_GRACE' ? 'Counter window open' : state.phase === 'DECLARING' ? 'A set is being declared' : state.activeSeatId === viewer ? 'Your turn' : `${nameOf(state, state.activeSeatId)}’s turn`}</h2></div></div>
+        <SetBoard state={state}/><Hand state={state} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId} canSelect={canAsk}/>
       </section>
-      <aside className="side-column"><div className="sticky-actions">{state.phase === 'GAME_OVER' ? <Result state={state} viewer={viewer} send={send} busy={busy}/> : state.pendingTurnSeatId === viewer ? <Inherit state={state} viewer={viewer} send={send} busy={busy}/> : state.phase === 'PLAYING' ? <><AskPanel state={state} viewer={viewer} send={send} busy={busy} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId}/><CallPanel state={state} send={send} busy={busy}/></> : state.phase === 'NO_FISH_GRACE' || state.phase === 'DECLARING' ? <ClaimPanel state={state} viewer={viewer} send={send} busy={busy}/> : <EndgamePanel state={state} viewer={viewer} send={send} busy={busy}/>}</div></aside>
+      <aside className="side-column"><div className="sticky-actions">{state.phase === 'GAME_OVER' ? <Result state={state} viewer={viewer} send={send} busy={busy}/> : state.pendingTurnSeatId === viewer ? <Inherit state={state} viewer={viewer} send={send} busy={busy}/> : state.phase === 'PLAYING' ? <><AskPanel state={state} viewer={viewer} send={send} busy={busy} selectedSetId={selectedSetId} onSelectSet={setSelectedSetId} target={targetId} onSelectTarget={setSelectedTargetId}/><CallPanel state={state} send={send} busy={busy}/></> : state.phase === 'NO_FISH_GRACE' || state.phase === 'DECLARING' ? <ClaimPanel state={state} viewer={viewer} send={send} busy={busy}/> : <EndgamePanel state={state} viewer={viewer} send={send} busy={busy}/>}</div></aside>
     </div>}
   {showRules && <RulesDialog onClose={() => { setShowRules(false); requestAnimationFrame(() => rulesButton.current?.focus()); }}/>}</main>;
 }
@@ -143,14 +146,15 @@ function BotFish({ id }) {
   const [body, fin] = colors[id] || colors.A1;
   return <svg className="bot-fish" viewBox="0 0 60 60" role="img" aria-label="Bot fish portrait"><circle cx="30" cy="30" r="29" fill="#f1e4c7"/><path d="M17 31 5 20v22z" fill={fin} stroke="#173a39" strokeWidth="2"/><path d="M23 21 30 11l7 12" fill={fin} stroke="#173a39" strokeWidth="2"/><ellipse cx="33" cy="31" rx="23" ry="15" fill={body} stroke="#173a39" strokeWidth="2"/><path d="M27 37q7 5 14 0" fill="none" stroke="#173a39" strokeWidth="2"/><circle cx="44" cy="27" r="2.8" fill="#173a39"/><circle cx="45" cy="26" r=".8" fill="#fff"/></svg>;
 }
-function Seat({ id, state, own, ask }) {
+function Seat({ id, state, own, ask, canTarget, targetSelected, onSelectTarget }) {
   const person = state.seats.find(x => x.id === id);
   const role = ask?.actor === id ? 'asking' : ask?.target === id ? 'asked' : null;
   const step = Math.min(5, 75 / Math.max(1, person.count - 1));
-  return <div data-seat-id={id} className={`seat ${id[0] === 'A' ? 'reef' : 'current'} ${state.activeSeatId === id ? 'active' : ''} ${own ? 'own' : ''} ${role || ''}`}>
+  const Banner = canTarget ? 'button' : 'div';
+  return <div data-seat-id={id} className={`seat ${id[0] === 'A' ? 'reef' : 'current'} ${state.activeSeatId === id ? 'active' : ''} ${own ? 'own' : ''} ${role || ''} ${canTarget ? 'pick-target' : ''} ${targetSelected ? 'target-selected' : ''}`}>
     <div className="card-stack" aria-hidden="true">{Array.from({ length:person.count }, (_, index) => <span key={index} className="card-back-mini" style={{ '--card-index':index, '--stack-step':`${step}px` }}/>)}</div>
-    <div className="seat-banner"><div className="avatar" aria-hidden="true">{person.isBot ? <BotFish id={id}/> : person.name?.slice(0, 1).toUpperCase()}</div>
-    <div className="seat-copy"><strong>{person.name}{own ? ' (you)' : ''}{person.isBot ? ' · BOT' : ''}</strong><span>{state.teamNames[id[0]]} · {person.count} cards</span><small>{state.activeSeatId === id ? own ? 'YOUR TURN · ' : 'TURN · ' : ''}{person.isBot ? person.botDifficulty : person.connected ? 'Connected' : 'Disconnected'}{person.count === 0 ? ' · Empty hand' : ''}</small></div>{role && <b className="seat-role">{role === 'asking' ? 'ASKS' : 'ASKED'}</b>}</div>
+    <Banner className="seat-banner" type={canTarget ? 'button' : undefined} aria-label={canTarget ? `Choose ${person.name} as ask target` : undefined} aria-pressed={canTarget ? targetSelected : undefined} onClick={canTarget ? () => onSelectTarget(id) : undefined}><div className="avatar" aria-hidden="true">{person.isBot ? <BotFish id={id}/> : person.name?.slice(0, 1).toUpperCase()}</div>
+    <div className="seat-copy"><strong>{person.name}{own ? ' (you)' : ''}{person.isBot ? ' · BOT' : ''}</strong><span>{state.teamNames[id[0]]} · {person.count} cards</span><small>{state.activeSeatId === id ? own ? 'YOUR TURN · ' : 'TURN · ' : ''}{person.isBot ? person.botDifficulty : person.connected ? 'Connected' : 'Disconnected'}{person.count === 0 ? ' · Empty hand' : ''}</small></div>{role ? <b className="seat-role">{role === 'asking' ? 'ASKS' : 'ASKED'}</b> : targetSelected ? <b className="seat-role">TARGET</b> : null}</Banner>
   </div>;
 }
 function AskTrace({ poolRef, announcement }) {
@@ -165,17 +169,24 @@ function AskTrace({ poolRef, announcement }) {
       const box = pool.getBoundingClientRect(), fromBox = fromElement.getBoundingClientRect(), toBox = toElement.getBoundingClientRect();
       const center = rect => ({ x:rect.left - box.left + rect.width / 2, y:rect.top - box.top + rect.height / 2, w:rect.width, h:rect.height });
       const fromCenter = center(fromBox), toCenter = center(toBox);
-      const dx = toCenter.x - fromCenter.x, dy = toCenter.y - fromCenter.y, distance = Math.hypot(dx, dy) || 1;
+      const tableCenter = { x:box.width / 2, y:box.height / 2 };
+      const sameRow = Math.abs(toCenter.y - fromCenter.y) < Math.min(fromCenter.h, toCenter.h) * 0.6;
+      const inwardSide = (fromCenter.y + toCenter.y) / 2 < tableCenter.y ? 1 : -1;
+      const from = { x:fromCenter.x, y:fromCenter.y + (sameRow ? inwardSide : Math.sign(toCenter.y - fromCenter.y)) * (fromCenter.h / 2 + 3) };
+      const to = { x:toCenter.x, y:toCenter.y + (sameRow ? inwardSide : -Math.sign(toCenter.y - fromCenter.y)) * (toCenter.h / 2 + 3) };
+      const dx = to.x - from.x, dy = to.y - from.y, distance = Math.hypot(dx, dy) || 1;
       const ux = dx / distance, uy = dy / distance;
-      const edgeDistance = point => Math.min(point.w / 2 / (Math.abs(ux) || 0.001), point.h / 2 / (Math.abs(uy) || 0.001));
-      const from = { x:fromCenter.x + ux * (edgeDistance(fromCenter) + 8), y:fromCenter.y + uy * (edgeDistance(fromCenter) + 8) };
-      const to = { x:toCenter.x - ux * (edgeDistance(toCenter) + 8), y:toCenter.y - uy * (edgeDistance(toCenter) + 8) };
       const midpoint = { x:(from.x + to.x) / 2, y:(from.y + to.y) / 2 };
-      const tableCenter = { x:box.width / 2, y:box.height * 0.48 };
-      const bend = { x:midpoint.x + (tableCenter.x - midpoint.x) * 1.2, y:midpoint.y + (tableCenter.y - midpoint.y) * 1.2 };
-      const returnBend = { x:midpoint.x + (tableCenter.x - midpoint.x) * 1.65, y:midpoint.y + (tableCenter.y - midpoint.y) * 1.65 };
-      const curveMiddle = { x:(from.x + 2 * bend.x + to.x) / 4, y:(from.y + 2 * bend.y + to.y) / 4 };
-      const towardCenter = { x:tableCenter.x - curveMiddle.x, y:tableCenter.y - curveMiddle.y };
+      const normal = { x:-uy, y:ux };
+      const centerDot = normal.x * (tableCenter.x - midpoint.x) + normal.y * (tableCenter.y - midpoint.y);
+      const side = sameRow ? (inwardSide * normal.y >= 0 ? 1 : -1) : Math.abs(centerDot) > 3 ? Math.sign(centerDot) : 1;
+      const bendAmount = Math.min(box.width < 600 ? 44 : 100, Math.max(34, distance * 0.42));
+      const bend = { x:midpoint.x + normal.x * side * bendAmount, y:midpoint.y + normal.y * side * bendAmount };
+      const returnBend = { x:midpoint.x + normal.x * side * bendAmount * 1.42, y:midpoint.y + normal.y * side * bendAmount * 1.42 };
+      const pointOnCurve = t => ({ x:from.x * (1 - t) ** 2 + bend.x * 2 * t * (1 - t) + to.x * t ** 2, y:from.y * (1 - t) ** 2 + bend.y * 2 * t * (1 - t) + to.y * t ** 2 });
+      const longPhoneRoute = box.width < 600 && Math.abs(toCenter.y - fromCenter.y) > fromCenter.h * 2;
+      const labelPoint = longPhoneRoute ? pointOnCurve(from.y < to.y ? .07 : .12) : pointOnCurve(.5);
+      const towardCenter = { x:tableCenter.x - labelPoint.x, y:tableCenter.y - labelPoint.y };
       const centerDistance = Math.hypot(towardCenter.x, towardCenter.y) || 1;
       const stackCenter = (seatId, fallback) => {
         const card = pool.querySelector(`[data-seat-id="${seatId}"] .card-back-mini:last-child`);
@@ -186,7 +197,7 @@ function AskTrace({ poolRef, announcement }) {
       const cardFrom = stackCenter(announcement.target, to), cardTo = stackCenter(announcement.actor, from);
       setGeometry({ width:box.width, height:box.height, from, to, bend, returnBend,
         cardFrom, cardTo, cardMiddle:{ x:(cardFrom.x + 2 * returnBend.x + cardTo.x) / 4, y:(cardFrom.y + 2 * returnBend.y + cardTo.y) / 4 },
-        label:{ x:curveMiddle.x + towardCenter.x / centerDistance * 27, y:curveMiddle.y + towardCenter.y / centerDistance * 27 },
+        label:{ x:labelPoint.x + towardCenter.x / centerDistance * (box.width < 600 ? 0 : 27), y:labelPoint.y + towardCenter.y / centerDistance * (box.width < 600 ? 0 : 27) },
         miss:{ x:to.x - ux * 15, y:to.y - uy * 15 } });
     };
     measure();
@@ -234,18 +245,17 @@ function Lobby({ state, viewer, send, busy, copyInvite, copied, invite }) {
     <aside className="lobby-side"><div className="setup-panel panel"><div className="ready-count"><strong>{ready}</strong><span>of 6 at the table</span></div><p>Teams alternate around the table. Move to any open seat before the deal.</p><label>Change your seat<select value={viewer} onChange={e => send('lobby:chooseSeat', { seatId: e.target.value })}><option value={viewer}>{viewer} · current</option>{state.seats.filter(x => !x.name).map(x => <option key={x.id} value={x.id}>{x.id} · {state.teamNames[x.team]}</option>)}</select></label>{host ? <><div className="bot-setup"><h2>Fish players</h2><label>Difficulty<select value={botDifficulty} onChange={event => setBotDifficulty(event.target.value)}>{BOT_DIFFICULTIES.map(level => <option key={level}>{level}</option>)}</select></label>{botDifficulty === 'Custom' && <BotSliders values={botSliders} onChange={setBotSliders}/>}<Button className="ghost full" disabled={busy || !state.seats.some(x => !x.name)} onClick={() => send('lobby:fillBots', { difficulty:botDifficulty, sliders:botDifficulty === 'Custom' ? botSliders : null })}>Fill empty seats with bots</Button><button className="link apply-bots" disabled={busy || !state.seats.some(x => x.isBot)} onClick={() => send('lobby:configureBots', { difficulty:botDifficulty, sliders:botDifficulty === 'Custom' ? botSliders : null })}>Apply to all fish players</button></div><Button className="ghost full" disabled={busy} onClick={() => send('lobby:shuffleTeams')}>Shuffle seats</Button><Button className="full" disabled={busy || !state.seats.every(x => x.name && x.connected)} onClick={() => send('game:start')}>Deal the cards →</Button><small>All six seats must be filled and connected.</small></> : <p className="waiting">Waiting for the host to deal…</p>}</div><div className="lobby-stamp"><img src="/art/reel-stamp.svg" alt=""/><span>KEEP YOUR CARDS CLOSE.</span></div></aside>
   </div>;
 }
-function AskPanel({ state, viewer, send, busy, selectedSetId, onSelectSet }) {
-  const [target, setTarget] = useState(''), [setId, setSetId] = useState(''), [cardId, setCardId] = useState('');
+function AskPanel({ state, viewer, send, busy, selectedSetId, onSelectSet, target, onSelectTarget }) {
+  const [setId, setSetId] = useState(''), [cardId, setCardId] = useState('');
   const opponents = state.seats.filter(x => x.team !== viewer[0] && x.count > 0);
   const represented = state.sets.filter(set => state.hand.some(id => CARD_BY_ID[id].halfSuitId === set.id) && !state.resolved[set.id]);
   const options = setId ? setOf(setId).cards.filter(id => !state.hand.includes(id) && !state.resolved[setId]) : [];
-  useEffect(() => { if (!opponents.some(x => x.id === target)) setTarget(opponents[0]?.id || ''); }, [state.revision]);
   useEffect(() => { if (!represented.some(x => x.id === setId)) setSetId(represented[0]?.id || ''); }, [state.revision]);
   useEffect(() => { if (selectedSetId && represented.some(x => x.id === selectedSetId)) setSetId(selectedSetId); }, [selectedSetId]);
   useEffect(() => { if (!options.includes(cardId)) setCardId(options[0] || ''); }, [setId, state.revision]);
   const turn = state.activeSeatId === viewer && !state.pendingTurnSeatId;
   if (!turn) return null;
-  return <section className="action-panel panel ask-panel"><h3>Make your ask</h3>{options.length && opponents.length ? <><label>Ask an opponent<select value={target} onChange={e => setTarget(e.target.value)}>{opponents.map(x => <option key={x.id} value={x.id}>{x.name} · {x.count} cards</option>)}</select></label><label>Choose a set in your hand<select value={setId} onChange={e => { setSetId(e.target.value); onSelectSet(e.target.value); }}>{represented.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Which card?<select value={cardId} onChange={e => setCardId(e.target.value)}>{options.map(id => <option key={id} value={id}>{cardName(id)}</option>)}</select></label><Button className="full" disabled={busy || !target || !cardId} onClick={() => send('game:ask', { targetSeatId: target, cardId })}>Ask {nameOf(state, target)} for {cardName(cardId)} →</Button></> : <p>You have no legal request right now. Call a declaration to move the game forward.</p>}</section>;
+  return <section className="action-panel panel ask-panel"><h3>Make your ask</h3>{options.length && opponents.length ? <><label>Ask an opponent<select value={target} onChange={e => onSelectTarget(e.target.value)}>{opponents.map(x => <option key={x.id} value={x.id}>{x.name} · {x.count} cards</option>)}</select></label><label>Choose a set in your hand<select value={setId} onChange={e => { setSetId(e.target.value); onSelectSet(e.target.value); }}>{represented.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label><label>Which card?<select value={cardId} onChange={e => setCardId(e.target.value)}>{options.map(id => <option key={id} value={id}>{cardName(id)}</option>)}</select></label><Button className="full" disabled={busy || !target || !cardId} onClick={() => send('game:ask', { targetSeatId: target, cardId })}>Ask {nameOf(state, target)} for {cardName(cardId)} →</Button></> : <p>You have no legal request right now. Call a declaration to move the game forward.</p>}</section>;
 }
 function CallPanel({ state, send, busy }) {
   const [kind, setKind] = useState('FISH'), [setId, setSetId] = useState('');

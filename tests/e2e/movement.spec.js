@@ -1,6 +1,21 @@
 import { test, expect } from '@playwright/test';
 import { CARD_BY_ID, SEAT_IDS } from '../../src/shared/cards.js';
 
+async function expectRouteDirection(pages, actor, target) {
+  for (const page of pages) {
+    const route = await page.locator('.ask-scene').last().evaluate((scene, seats) => {
+    const path = scene.querySelector('.ask-outbound');
+    const first = path.getPointAtLength(0), last = path.getPointAtLength(path.getTotalLength());
+    const a = document.querySelector(`[data-seat-id="${seats.actor}"] .seat-banner`).getBoundingClientRect();
+    const b = document.querySelector(`[data-seat-id="${seats.target}"] .seat-banner`).getBoundingClientRect();
+    return { arrowDx:last.x - first.x, arrowDy:last.y - first.y, seatDx:b.x + b.width / 2 - a.x - a.width / 2, seatDy:b.y + b.height / 2 - a.y - a.height / 2 };
+    }, { actor, target });
+    const axis = Math.abs(route.seatDy) < 25 ? 'x' : 'y';
+    expect(Math.sign(route[`arrowD${axis}`])).toBe(Math.sign(route[`seatD${axis}`]));
+    expect(Math.abs(route[`arrowD${axis}`])).toBeGreaterThan(25);
+  }
+}
+
 test('shows every card stack and makes successful and failed asks legible', async ({ browser }) => {
   test.setTimeout(60_000);
   const contexts = [], pages = [];
@@ -27,10 +42,17 @@ test('shows every card stack and makes successful and failed asks legible', asyn
     const opponents = SEAT_IDS.map((seatId, index) => ({ seatId, index })).filter(entry => entry.seatId[0] !== SEAT_IDS[actorIndex][0]);
     const represented = await asker.getByLabel('Choose a set in your hand').locator('option').evaluateAll(options => options.map(option => option.value));
     const hands = await Promise.all(pages.map(page => page.locator('.playing-card').evaluateAll(cards => cards.map(card => card.dataset.cardId))));
-    const hit = opponents.flatMap(opponent => hands[opponent.index].map(cardId => ({ ...opponent, cardId })))
+    const neighboringOpponent = opponents.find(opponent => opponent.seatId === SEAT_IDS[(actorIndex + 5) % 6]);
+    const hit = [neighboringOpponent, ...opponents.filter(opponent => opponent !== neighboringOpponent)].flatMap(opponent => hands[opponent.index].map(cardId => ({ ...opponent, cardId })))
       .find(candidate => represented.includes(CARD_BY_ID[candidate.cardId].halfSuitId));
     expect(hit).toBeTruthy();
-    await asker.getByLabel('Ask an opponent').selectOption(hit.seatId);
+    await expect(asker.getByRole('button', { name:/as ask target/ })).toHaveCount(3);
+    const otherTarget = opponents.find(opponent => opponent.seatId !== hit.seatId);
+    await asker.locator(`[data-seat-id="${otherTarget.seatId}"] .seat-banner`).click();
+    await expect(asker.getByLabel('Ask an opponent')).toHaveValue(otherTarget.seatId);
+    await asker.locator(`[data-seat-id="${hit.seatId}"] .seat-banner`).click();
+    await expect(asker.getByLabel('Ask an opponent')).toHaveValue(hit.seatId);
+    await expect(asker.locator(`[data-seat-id="${hit.seatId}"] .seat-banner`)).toHaveAttribute('aria-pressed', 'true');
     await asker.getByLabel('Choose a set in your hand').selectOption(CARD_BY_ID[hit.cardId].halfSuitId);
     await asker.getByLabel('Which card?').selectOption(hit.cardId);
     await asker.locator('.ask-panel').getByRole('button', { name:/^Ask / }).click();
@@ -40,6 +62,7 @@ test('shows every card stack and makes successful and failed asks legible', asyn
     await expect(pages[0].locator('.seat.asking')).toHaveCount(1);
     await expect(pages[0].locator('.seat.asked')).toHaveCount(1);
     await expect(pages[0].locator('.ask-return')).toHaveCount(1);
+    await expectRouteDirection(pages, SEAT_IDS[actorIndex], hit.seatId);
     await pages[0].locator('.pool').screenshot({ path:'test-results/motion-ask-outbound.png' });
     await pages[0].waitForTimeout(1_900);
     await pages[0].screenshot({ path:'test-results/desktop-card-transfer.png', fullPage:true });
@@ -49,15 +72,17 @@ test('shows every card stack and makes successful and failed asks legible', asyn
     await pages[0].locator('.pool').screenshot({ path:'test-results/motion-card-arrival.png' });
     await expect(pages[0].locator('.ask-scene')).toHaveCount(0, { timeout:6_000 });
 
-    const miss = opponents.filter(opponent => opponent.seatId !== hit.seatId)
+    const missTarget = hit.seatId === neighboringOpponent.seatId ? hit : neighboringOpponent;
+    const miss = opponents.filter(opponent => opponent.seatId !== missTarget.seatId)
       .flatMap(opponent => hands[opponent.index].map(cardId => ({ cardId })))
-      .find(candidate => represented.includes(CARD_BY_ID[candidate.cardId].halfSuitId));
+      .find(candidate => candidate.cardId !== hit.cardId && represented.includes(CARD_BY_ID[candidate.cardId].halfSuitId) && !hands[missTarget.index].includes(candidate.cardId));
     expect(miss).toBeTruthy();
-    await asker.getByLabel('Ask an opponent').selectOption(hit.seatId);
+    await asker.locator(`[data-seat-id="${missTarget.seatId}"] .seat-banner`).click();
     await asker.getByLabel('Choose a set in your hand').selectOption(CARD_BY_ID[miss.cardId].halfSuitId);
     await asker.getByLabel('Which card?').selectOption(miss.cardId);
     await asker.locator('.ask-panel').getByRole('button', { name:/^Ask / }).click();
     await expect(pages[0].locator('.ask-scene.ask-no')).toBeVisible();
+    await expectRouteDirection(pages, SEAT_IDS[actorIndex], missTarget.seatId);
     const missedAt = Date.now();
     const missedSerial = await pages[0].locator('.ask-scene.ask-no').getAttribute('data-ask-serial');
     await pages[0].waitForTimeout(1_000);
