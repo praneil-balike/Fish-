@@ -3,9 +3,9 @@
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).
-- Milestone: Phase 1b shared validated command dispatch is implemented. Decision controllers are not yet active.
+- Milestone: Phase 1c information-isolated basic bot brain is implemented. Decision scheduling is not yet active.
 - Plan: `docs/BOT_IMPLEMENTATION_PLAN.md`.
-- State: existing human-only games remain runnable. A host can add/remove bot seats through Socket.IO commands, and a table with one human plus five bot seats can be dealt, but those bots cannot act until the next milestone. The next action is to commit the dispatch checkpoint, then implement the information-isolated bot brain and scheduler.
+- State: existing human-only games remain runnable. A host can add/remove bot seats through Socket.IO commands, and a table with one human plus five bot seats can be dealt. Bot decisions now exist as a tested pure module, but the server does not schedule them yet. The next action is to commit this brain checkpoint, then connect it through cancellable timers.
 
 ## Architecture decisions
 
@@ -31,12 +31,14 @@
 - Phase 1a: `isBot` seat field, host-only `addBot`/`removeBot` engine actions and server commands, bot seat registry, shuffle remapping, private human credential separation, public bot labels in the projection, and tests for bot occupancy/start/rematch/shuffle.
 - Phase 1a committed as `afdb30a`.
 - Phase 1b: extracted the existing engine command switch into server `applyAction(room, seatId, command, actorSocket)` so human and future bot actions use the same validation/publication path. `setState` now has an action serial independent of socket reconnect revisions and emits live announcements before the future bot reconciliation hook.
+- Phase 1b committed as `a237c21` and pushed to the dedicated remote feature branch.
+- Phase 1c: added `src/server/bots/config.js` with five documented preset parameter shapes and seeded RNG; added a pure `brain.js` that receives only a per-seat projection and public announcements. Basic decisions cover valid requests, speculative Fish/No Fish, counters, exact six-card guessed mappings, inheritance, and forced declarations. Each brain has independent observed-request count. Four targeted tests guard the information boundary and action shapes.
 
 ## Remaining work, in order
 
-1. Commit Phase 1b shared dispatch and this progress update.
-2. Build a pure bot brain whose only input is the private per-seat snapshot and live public events. Avoid giving it `RoomState` or internal history.
-3. Implement basic legal bot actions, cancellable scheduling, and accelerated full-game tests; checkpoint after each meaningful step.
+1. Commit Phase 1c brain and this progress update.
+2. Integrate brains into the room bot registry; deliver only live public announcements to `observe` and only `snapshot(state, seatId)` to `decide`.
+3. Implement cancellable scheduling through shared `applyAction`, with action-serial/game/claim guards and test delay injection. Test mixed and accelerated complete games.
 4. Continue Phases 2–5 from the plan. Do not merge to `main` while incomplete.
 
 ## Tests and known risks
@@ -44,6 +46,7 @@
 - Baseline on this branch: `npm test` passed 19/19 tests; `npm run build` passed (Vite 6.4.6). No source files have changed.
 - Phase 1a: `npm test` passed 22/22 tests; `npm run build` passed. No browser test was run because bot lobby controls are not visible yet.
 - Phase 1b: `npm test` passed 22/22 tests after the command dispatch refactor. Build/browser tests not rerun for this server-only change.
+- Phase 1c: `npm test` passed 26/26 tests. No production UI changes yet.
 - Current internal `RoomState.history` is required by the existing shuffle mapping and server announcements. It must not be passed to bots or public snapshots.
 - Bots currently occupy seats but do not make decisions; bot games started through commands will pause on the first bot turn. This is expected until Phase 1b and must not reach `main`.
 - A bot that only asks can deadlock an all-bot game; Phase 1 needs a declaration fallback and forced-endgame handling.
@@ -51,4 +54,4 @@
 
 ## Exact next action for a fresh session
 
-Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm Phase 1b is committed. Build a bot brain that receives only `snapshot(state, botSeatId)` and live public announcements, then integrate a cancellable scheduler using the shared `applyAction`. Start with legal requests, inheritance, claim submission, and forced declarations; add full-game tests. Update this file and checkpoint after each working milestone. Do not work on `main` or deploy yet.
+Run `git status --short` and `git branch --show-current`; read this file and `docs/BOT_IMPLEMENTATION_PLAN.md`. Confirm Phase 1c is committed. Integrate `createBotBrain` with room bot registration and a cancellable scheduler using `applyAction`. Pass only the per-seat `snapshot` and live public announcements into the brain. Add mixed/full-game tests and stale-timer checks. Update this file and checkpoint after each working milestone. Do not work on `main` or deploy yet.
