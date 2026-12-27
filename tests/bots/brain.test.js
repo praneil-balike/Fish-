@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createBotBrain } from '../../src/server/bots/brain.js';
 import { BOT_PRESETS, seededRandom } from '../../src/server/bots/config.js';
 import { snapshot } from '../../src/server/projection.js';
-import { createRoom, startGame, callClaim } from '../../src/shared/engine.js';
+import { createRoom, startGame, expireReview, callClaim } from '../../src/shared/engine.js';
 import { HALF_SUITS, SEAT_IDS } from '../../src/shared/cards.js';
 
 function game() {
   const state = createRoom('bot-test', 'Host');
   state.seats.forEach((seat, index) => { seat.name = `Player ${index}`; seat.connected = true; seat.isBot = index !== 0; });
-  return startGame(state, 'A1', () => 0);
+  return expireReview(startGame(state, 'A1', () => 0), { now:() => Infinity });
 }
 
 describe('information-isolated basic bot brain', () => {

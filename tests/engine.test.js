@@ -1,13 +1,52 @@
 import { describe, expect, it } from 'vitest';
 import { CARDS, HALF_SUITS, SEAT_IDS, CARD_BY_ID } from '../src/shared/cards.js';
-import { createRoom, joinSeat, addBot, removeBot, shuffleTeams, startGame, ask, legalCards, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, scores, count, assertInvariants, rematch } from '../src/shared/engine.js';
+import { createRoom, joinSeat, addBot, removeBot, shuffleTeams, startGame, readyForPlay, expireReview, HAND_REVIEW_MS, ask, legalCards, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, scores, count, assertInvariants, rematch } from '../src/shared/engine.js';
 
 const clock = (ms = 1000) => ({ now: () => ms, wall: () => 1_700_000_000_000 + ms });
-function game() { let s = createRoom('room', 'Host'); s.seats.forEach((x, i) => { x.name = `P${i}`; x.connected = true; }); return startGame(s, 'A1', () => 0); }
+function game() { let s = createRoom('room', 'Host'); s.seats.forEach((x, i) => { x.name = `P${i}`; x.connected = true; }); return expireReview(startGame(s, 'A1', () => 0, clock()), clock(HAND_REVIEW_MS + 1000)); }
 const actual = (s, setId) => Object.fromEntries(HALF_SUITS.find(x => x.id === setId).cards.map(id => [id, s.owners[id]]));
 const mapped = (setId, owner) => Object.fromEntries(HALF_SUITS.find(x => x.id === setId).cards.map(id => [id, owner]));
 function distribute(s, bySet) { for (const [setId, owner] of Object.entries(bySet)) for (const id of HALF_SUITS.find(x => x.id === setId).cards) s.owners[id] = owner; return s; }
 function resolveWith(s, actor, setId, mapping, kind = 'FISH') { s = callClaim(s, actor, s.gameId, kind, setId, clock()); if (kind === 'NO_FISH') s = expireGrace(s, s.claim.id, clock(7000)); return submitClaim(s, actor, s.gameId, s.claim.id, mapping, clock(7000)); }
+
+describe('hand review after the deal', () => {
+  const dealt = () => { const room = createRoom('review', 'Host'); room.seats.forEach((x, i) => { x.name = `P${i}`; x.connected = true; }); return startGame(room, 'A1', () => 0, clock()); };
+  it('deals private hands but blocks asks and declarations while reviewing', () => {
+    const s = dealt();
+    expect(s.phase).toBe('REVIEWING');
+    expect(SEAT_IDS.map(id => count(s, id))).toEqual([9,9,9,9,9,9]);
+    expect(s.reviewDeadlineMono).toBe(1000 + HAND_REVIEW_MS);
+    expect(s.reviewReadySeatIds).toEqual([]);
+    expect(legalCards(s, s.activeSeatId)).toEqual([]);
+    expect(() => ask(s, s.activeSeatId, s.gameId, 'B1', 'S:2')).toThrow();
+    expect(() => callClaim(s, 'A1', s.gameId, 'FISH', 'S_LOW', clock())).toThrow();
+    expect(assertInvariants(s)).toBe(true);
+  });
+  it('begins as soon as all six are ready and rejects duplicate or stale marks', () => {
+    let s = dealt();
+    expect(() => readyForPlay(s, 'A1', 'stale', clock())).toThrow();
+    s = readyForPlay(s, 'A1', s.gameId, clock());
+    expect(() => readyForPlay(s, 'A1', s.gameId, clock())).toThrow();
+    for (const id of SEAT_IDS.slice(1)) s = readyForPlay(s, id, s.gameId, clock());
+    expect(s.phase).toBe('PLAYING'); expect(s.reviewDeadlineWall).toBe(null); expect(s.reviewReadySeatIds).toEqual([]);
+    expect(legalCards(s, s.activeSeatId).length).toBeGreaterThan(0);
+  });
+  it('opens at the exact 2.5 minute boundary with absent players', () => {
+    let s = dealt();
+    expect(expireReview(s, clock(1000 + HAND_REVIEW_MS - 1))).toBe(s);
+    s = expireReview(s, clock(1000 + HAND_REVIEW_MS));
+    expect(s.phase).toBe('PLAYING');
+    expect(expireReview(s, clock(1000 + HAND_REVIEW_MS + 1))).toBe(s);
+  });
+  it('counts bot seats as ready from the deal', () => {
+    const room = createRoom('review-bots', 'Host'); room.seats[0].connected = true;
+    for (const id of SEAT_IDS.slice(1)) { const player = room.seats.find(x => x.id === id); player.name = id; player.connected = true; player.isBot = true; }
+    let s = startGame(room, 'A1', () => 0, clock());
+    expect(s.reviewReadySeatIds).toEqual(SEAT_IDS.slice(1));
+    s = readyForPlay(s, 'A1', s.gameId, clock());
+    expect(s.phase).toBe('PLAYING');
+  });
+});
 
 describe('bot seat infrastructure', () => {
   it('lets only the host add or remove a bot in an open lobby seat', () => {
@@ -26,7 +65,7 @@ describe('bot seat infrastructure', () => {
     for (const id of SEAT_IDS.slice(1)) s = addBot(s, 'A1', id);
     s = shuffleTeams(s, 'A1', () => 0);
     expect(s.seats.filter(x => x.isBot)).toHaveLength(5);
-    s = startGame(s, s.hostSeatId, () => 0);
+    s = expireReview(startGame(s, s.hostSeatId, () => 0, clock()), clock(HAND_REVIEW_MS + 1000));
     expect(assertInvariants(s)).toBe(true);
     for (const set of HALF_SUITS.slice(0, 5)) { s = distribute(s, { [set.id]: s.hostSeatId }); s = resolveWith(s, s.hostSeatId, set.id, mapped(set.id, s.hostSeatId)); }
     s = rematch(s, s.hostSeatId);
@@ -37,7 +76,7 @@ describe('bot seat infrastructure', () => {
 describe('catalog, deal and asks', () => {
   it('has 54 unique cards in nine disjoint sets and deals six hands of nine', () => { const s = game(); expect(new Set(CARDS.map(x => x.id)).size).toBe(54); expect(HALF_SUITS).toHaveLength(9); expect(HALF_SUITS.every(x => x.cards.length === 6)).toBe(true); expect(SEAT_IDS.map(id => count(s, id))).toEqual([9,9,9,9,9,9]); expect(assertInvariants(s)).toBe(true); });
   it('respects low/high/special eligibility and distinct jokers', () => { const s = game(); s.owners = Object.fromEntries(CARDS.map((x, i) => [x.id, SEAT_IDS[(i % 5) + 1]])); s.owners['S:2'] = 'A1'; s.owners['H:8'] = 'A1'; s.activeSeatId = 'A1'; expect(legalCards(s, 'A1')).toContain('S:3'); expect(legalCards(s, 'A1')).not.toContain('S:9'); expect(legalCards(s, 'A1')).toContain('C:8'); expect(legalCards(s, 'A1')).toContain('JOKER:RED'); expect(legalCards(s, 'A1')).toContain('JOKER:BLACK'); expect(CARD_BY_ID['JOKER:RED']).not.toEqual(CARD_BY_ID['JOKER:BLACK']); });
-  it('rejects invalid asks without changing state or revealing ownership', () => { const s = game(); s.activeSeatId = 'A1'; const own = Object.keys(s.owners).find(id => s.owners[id] === 'A1'); const otherSet = Object.keys(s.owners).find(id => !Object.values(s.owners).some((owner, index) => owner === 'A1' && CARDS[index]?.halfSuitId === CARD_BY_ID[id].halfSuitId)); for (const [actor, target, id] of [['A1','B1',own],['A1','A2',legalCards(s,'A1')[0]],['B1','A1',own],['A1','B1','FAKE']]) { expect(() => ask(s,actor,s.gameId,target,id)).toThrow(); expect(s.history).toHaveLength(1); } });
+  it('rejects invalid asks without changing state or revealing ownership', () => { const s = game(); s.activeSeatId = 'A1'; const own = Object.keys(s.owners).find(id => s.owners[id] === 'A1'); const initialHistory = s.history.length; for (const [actor, target, id] of [['A1','B1',own],['A1','A2',legalCards(s,'A1')[0]],['B1','A1',own],['A1','B1','FAKE']]) { expect(() => ask(s,actor,s.gameId,target,id)).toThrow(); expect(s.history).toHaveLength(initialHistory); } });
   it('transfers one card on a hit and passes turn to target on a miss', () => { let s = game(); s.activeSeatId = 'A1'; const card = legalCards(s,'A1').find(id => s.owners[id] === 'B1'), owner = s.owners[card]; s = ask(s,'A1',s.gameId,owner,card); expect(s.owners[card]).toBe('A1'); expect(s.activeSeatId).toBe('A1'); const miss = legalCards(s,'A1').find(id => s.owners[id] !== 'B1'); const before = { ...s.owners }; s = ask(s,'A1',s.gameId,'B1',miss); expect(s.owners).toEqual(before); expect(s.activeSeatId).toBe('B1'); });
 });
 

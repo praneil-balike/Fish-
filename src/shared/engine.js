@@ -3,6 +3,7 @@ import { CARDS, CARD_BY_ID, HALF_SUITS, SEAT_IDS, SET_BY_ID, otherTeam } from '.
 import { BOT_FISH_NAMES, normalizeBotOptions } from './bot-options.js';
 
 export const realClock = { now: () => performance.now(), wall: () => Date.now() };
+export const HAND_REVIEW_MS = 150_000;
 const fail = (code, message) => { const error = new Error(message); error.code = code; throw error; };
 const check = (ok, code, message) => { if (!ok) fail(code, message); };
 export const count = (s, seat) => Object.values(s.owners).filter(owner => owner === seat).length;
@@ -22,6 +23,7 @@ export function createRoom(roomId, name) {
   return { roomId, gameId: null, hostSeatId: 'A1', phase: 'LOBBY', revision: 1,
     seats: SEAT_IDS.map(id => ({ id, team: id[0], name: id === 'A1' ? name.trim() : null, connected: false, isBot: false, botDifficulty: null, botSliders: null })),
     teamNames: { A: 'Reef', B: 'Current' }, activeSeatId: null, pendingTurnSeatId: null,
+    reviewReadySeatIds: [], reviewDeadlineWall: null, reviewDeadlineMono: null,
     owners: {}, resolved: {}, claim: null, finalDeclarerSeatId: null, history: [] };
 }
 export function joinSeat(state, id, name) {
@@ -110,15 +112,35 @@ export function shuffleTeams(state, actor, rng = randomInt) {
   s.hostSeatId = moves[actor];
   return unique(s, 'shuffle', { moves });
 }
-export function startGame(state, actor, rng = randomInt) {
+export function startGame(state, actor, rng = randomInt, clock = realClock, reviewMs = HAND_REVIEW_MS) {
   const s = clone(state); host(s, actor);
   check(s.phase === 'LOBBY' && s.seats.every(x => x.name && x.connected), 'NOT_READY', 'All six players must be connected.');
   const deck = CARDS.map(card => card.id);
   for (let i = deck.length - 1; i > 0; i--) { const j = rng(i + 1); [deck[i], deck[j]] = [deck[j], deck[i]]; }
-  s.gameId = randomUUID(); s.phase = 'PLAYING'; s.revision++; s.resolved = {}; s.claim = null; s.pendingTurnSeatId = null; s.finalDeclarerSeatId = null; s.history = [];
+  check(Number.isFinite(reviewMs) && reviewMs > 0, 'INVARIANT', 'Review duration must be positive.');
+  s.gameId = randomUUID(); s.phase = 'REVIEWING'; s.revision++; s.resolved = {}; s.claim = null; s.pendingTurnSeatId = null; s.finalDeclarerSeatId = null; s.history = [];
+  s.reviewReadySeatIds = s.seats.filter(x => x.isBot).map(x => x.id);
+  s.reviewDeadlineWall = clock.wall() + reviewMs; s.reviewDeadlineMono = clock.now() + reviewMs;
   s.owners = Object.fromEntries(deck.map((card, index) => [card, SEAT_IDS[Math.floor(index / 9)]]));
   s.activeSeatId = SEAT_IDS[rng(6)]; event(s, 'start', { activeSeatId: s.activeSeatId });
   return s;
+}
+function beginPlay(s) {
+  s.phase = 'PLAYING'; s.reviewReadySeatIds = []; s.reviewDeadlineWall = null; s.reviewDeadlineMono = null;
+  return unique(s, 'reviewEnded', { activeSeatId: s.activeSeatId });
+}
+export function expireReview(state, clock = realClock) {
+  if (state.phase !== 'REVIEWING' || clock.now() < state.reviewDeadlineMono) return state;
+  return beginPlay(clone(state));
+}
+export function readyForPlay(state, actor, gameId, clock = realClock) {
+  const s = clone(state); assertGame(s, gameId); seat(s, actor);
+  check(s.phase === 'REVIEWING', 'BAD_PHASE', 'Hand review has ended.');
+  if (clock.now() >= s.reviewDeadlineMono) return beginPlay(s);
+  check(!s.reviewReadySeatIds.includes(actor), 'ALREADY_READY', 'You are already ready.');
+  s.reviewReadySeatIds.push(actor);
+  if (s.reviewReadySeatIds.length === SEAT_IDS.length) return beginPlay(s);
+  return unique(s, 'reviewReady', { actor });
 }
 export function legalCards(s, actor) {
   if (s.phase !== 'PLAYING' || s.activeSeatId !== actor || s.pendingTurnSeatId) return [];
@@ -223,6 +245,7 @@ export function submitForced(state, actor, gameId, halfSuitId, mapping) {
 export function rematch(state, actor) {
   const s = clone(state); host(s, actor); check(s.phase === 'GAME_OVER', 'BAD_PHASE', 'Finish the game first.');
   s.phase = 'LOBBY'; s.gameId = null; s.activeSeatId = null; s.pendingTurnSeatId = null; s.owners = {}; s.resolved = {}; s.claim = null; s.finalDeclarerSeatId = null; s.history = [];
+  s.reviewReadySeatIds = []; s.reviewDeadlineWall = null; s.reviewDeadlineMono = null;
   return bump(s);
 }
 export function assertInvariants(s) {
@@ -233,6 +256,7 @@ export function assertInvariants(s) {
   const total = SEAT_IDS.reduce((n, id) => n + count(s, id), 0);
   check(total === 54 - 6 * Object.keys(s.resolved).length, 'INVARIANT', 'Card count invalid.');
   const score = scores(s); check(score.A + score.B === Object.keys(s.resolved).length, 'INVARIANT', 'Score invalid.');
+  if (s.phase === 'REVIEWING') check(s.reviewReadySeatIds.length <= 6 && new Set(s.reviewReadySeatIds).size === s.reviewReadySeatIds.length && s.reviewReadySeatIds.every(id => SEAT_IDS.includes(id)) && Number.isFinite(s.reviewDeadlineWall) && Number.isFinite(s.reviewDeadlineMono) && SEAT_IDS.includes(s.activeSeatId), 'INVARIANT', 'Hand review invalid.');
   if (s.phase === 'PLAYING') check(teamCount(s, 'A') > 0 && teamCount(s, 'B') > 0 && (s.pendingTurnSeatId || count(s, s.activeSeatId) > 0), 'INVARIANT', 'Turn invalid.');
   if (s.phase === 'FORCED_ENDGAME') check(teamCount(s, 'A') === 0 || teamCount(s, 'B') === 0, 'INVARIANT', 'Forced phase invalid.');
   if (s.phase === 'GAME_OVER') check(score.A >= 5 || score.B >= 5, 'INVARIANT', 'Victory invalid.');

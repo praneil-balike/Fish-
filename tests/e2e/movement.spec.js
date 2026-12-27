@@ -37,6 +37,8 @@ test('shows every card stack and makes successful and failed asks legible', asyn
     }
     await pages[0].getByRole('button', { name:'Deal the cards →' }).click();
     for (const page of pages) await expect(page.locator('.card-back-mini')).toHaveCount(54);
+    for (const page of pages) await page.locator('.review-panel').getByRole('button', { name:/ready/ }).click();
+    for (const page of pages) await expect(page.locator('.review-panel')).toHaveCount(0);
     const actorIndex = await (async () => { for (let i = 0; i < 6; i++) if (await pages[i].locator('.ask-panel').count()) return i; throw Error('No active asker'); })();
     const asker = pages[actorIndex];
     const opponents = SEAT_IDS.map((seatId, index) => ({ seatId, index })).filter(entry => entry.seatId[0] !== SEAT_IDS[actorIndex][0]);

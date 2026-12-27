@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, fillBots, configureBot, configureBots, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
+import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, fillBots, configureBot, configureBots, removeBot, setTeamName, shuffleTeams, startGame, readyForPlay, expireReview, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
 import { SEAT_IDS } from '../shared/cards.js';
 import { snapshot } from './projection.js';
 import { createBotController, clearBotTimer, clearBotTimers, resetBotBrain, reconcileBots } from './bots/controller.js';
@@ -43,6 +43,7 @@ function announce(room, type, state) {
 }
 function setState(room, state, announcementType = null) {
   assertInvariants(state);
+  clearTimeout(room.reviewTimer); room.reviewTimer = null;
   room.state = state; room.touchedAt = Date.now(); room.actionSerial++; publish(room);
   if (announcementType === 'game:ask' || announcementType === 'claim:submit' || announcementType === 'endgame:submit') announce(room, announcementType, state);
   if (state.phase === 'NO_FISH_GRACE') {
@@ -52,6 +53,15 @@ function setState(room, state, announcementType = null) {
       const next = expireGrace(room.state, claimId, realClock);
       if (next !== room.state) setState(room, next);
     }, delay).unref();
+  }
+  if (state.phase === 'REVIEWING') {
+    const gameId = state.gameId;
+    room.reviewTimer = setTimeout(() => {
+      if (room.state.gameId !== gameId) return;
+      const next = expireReview(room.state, realClock);
+      if (next !== room.state) setState(room, next);
+    }, Math.max(1, state.reviewDeadlineMono - realClock.now() + 2));
+    room.reviewTimer.unref();
   }
   reconcileBots(room, {
     getView: seatId => snapshot(room.state, seatId),
@@ -94,6 +104,7 @@ app.post('/api/rooms/:id/join', (req, res) => {
 
 function applyAction(room, seatId, command, actorSocket = null) {
   const { type, gameId } = command;
+  if (type !== 'game:ready' && room.state.phase === 'REVIEWING' && realClock.now() >= room.state.reviewDeadlineMono) setState(room, expireReview(room.state, realClock));
   let next;
   switch (type) {
     case 'lobby:chooseSeat': next = chooseSeat(room.state, seatId, command.seatId); break;
@@ -105,7 +116,8 @@ function applyAction(room, seatId, command, actorSocket = null) {
     case 'lobby:removeBot': next = removeBot(room.state, seatId, command.seatId); break;
     case 'lobby:teamName': next = setTeamName(room.state, seatId, command.team, command.name); break;
     case 'lobby:shuffleTeams': next = shuffleTeams(room.state, seatId); break;
-    case 'game:start': next = startGame(room.state, seatId); break;
+    case 'game:start': next = startGame(room.state, seatId, undefined, realClock, process.env.NODE_ENV === 'test' ? room.reviewDurationMs : undefined); break;
+    case 'game:ready': next = readyForPlay(room.state, seatId, gameId); break;
     case 'game:ask': next = ask(room.state, seatId, gameId, command.targetSeatId, command.cardId); break;
     case 'game:chooseInheritor': next = chooseInheritor(room.state, seatId, gameId, command.targetSeatId); break;
     case 'claim:call': next = callClaim(room.state, seatId, gameId, command.kind, command.halfSuitId); break;
@@ -189,8 +201,8 @@ io.on('connection', socket => {
 });
 
 const ttl = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
-setInterval(() => { const now = Date.now(); for (const [id, room] of rooms) if (room.sockets.size === 0 && now - room.touchedAt > ttl) { clearBotTimers(room); rooms.delete(id); } for (const [id, record] of attempts) if (record.until < now) attempts.delete(id); }, 60_000).unref();
-server.on('close', () => { for (const room of rooms.values()) clearBotTimers(room); });
+setInterval(() => { const now = Date.now(); for (const [id, room] of rooms) if (room.sockets.size === 0 && now - room.touchedAt > ttl) { clearBotTimers(room); clearTimeout(room.reviewTimer); rooms.delete(id); } for (const [id, record] of attempts) if (record.until < now) attempts.delete(id); }, 60_000).unref();
+server.on('close', () => { for (const room of rooms.values()) { clearBotTimers(room); clearTimeout(room.reviewTimer); } });
 
 if (process.env.NODE_ENV === 'production') {
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');

@@ -8,6 +8,7 @@ export function snapshot(s, viewerSeatId, clock = Date.now) {
     viewerSeatId, hostSeatId: s.hostSeatId, teamNames: { ...s.teamNames },
     seats: s.seats.map(x => ({ id: x.id, team: x.team, name: x.name, connected: x.connected, isBot: x.isBot, botDifficulty:x.isBot ? x.botDifficulty : null, botSliders:x.isBot ? x.botSliders : null, count: s.phase === 'LOBBY' ? 0 : count(s, x.id) })),
     hand, legalCards: legalCards(s, viewerSeatId), activeSeatId: s.activeSeatId, pendingTurnSeatId: s.pendingTurnSeatId,
+    review: s.phase === 'REVIEWING' ? { deadlineWall:s.reviewDeadlineWall, readySeatIds:[...s.reviewReadySeatIds] } : null,
     scores: scores(s), resolved: Object.fromEntries(Object.entries(s.resolved).map(([id, result]) => [id, { awardedTeam: result.awardedTeam, correct: result.correct, kind: result.kind }])),
     claim: s.claim && { id: s.claim.id, kind: s.claim.kind, halfSuitId: s.claim.halfSuitId,
       claimantSeatId: s.claim.claimantSeatId, assertedTeamId: s.claim.assertedTeamId, deadlineWall: s.claim.deadlineWall },

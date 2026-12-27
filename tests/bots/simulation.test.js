@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createBotBrain } from '../../src/server/bots/brain.js';
 import { seededRandom } from '../../src/server/bots/config.js';
 import { snapshot } from '../../src/server/projection.js';
-import { createRoom, startGame, ask, chooseInheritor, callClaim, expireGrace, submitClaim, volunteer, submitForced, assertInvariants, scores, count } from '../../src/shared/engine.js';
+import { createRoom, startGame, expireReview, ask, chooseInheritor, callClaim, expireGrace, submitClaim, volunteer, submitForced, assertInvariants, scores, count } from '../../src/shared/engine.js';
 import { HALF_SUITS, SEAT_IDS } from '../../src/shared/cards.js';
 
 function humanDecision(view) {
@@ -33,7 +33,7 @@ function simulate(seed, humanSeatId = null, difficultyByTeam = { A:'Normal', B:'
   const dealRandom = seededRandom(seed), brains = new Map(SEAT_IDS.filter(id => id !== humanSeatId).map((id, index) => [id, createBotBrain({ difficulty:difficultyByTeam[id[0]], random:seededRandom(seed + index + 1) })]));
   const decide = (id, current) => id === humanSeatId ? humanDecision(snapshot(current, id)) : brains.get(id).decide(snapshot(current, id));
   const observe = event => { for (const [id, brain] of brains) brain.observe(event, snapshot(state, id)); };
-  state = startGame(state, 'A1', maximum => Math.floor(dealRandom() * maximum));
+  state = expireReview(startGame(state, 'A1', maximum => Math.floor(dealRandom() * maximum)), { now:() => Infinity });
   let actions = 0;
   const metrics = { asks:0, successfulAsks:0, declarations:0, correctDeclarations:0, noFishCalls:0, counters:0, correctCounters:0, turns:1, fullSetWindows:0, missedFullSetWindows:0 };
   while (state.phase !== 'GAME_OVER' && actions < 1000) {

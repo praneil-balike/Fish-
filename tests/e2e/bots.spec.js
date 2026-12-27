@@ -32,6 +32,11 @@ test('host fills bot seats, edits difficulty, and deals on desktop and mobile', 
     await expect(page.getByText('BOT · Custom')).toHaveCount(1);
     await page.getByRole('button', { name:'Deal the cards →' }).click();
     await expect(page.locator('.playing-card')).toHaveCount(9);
+    await expect(page.locator('.review-panel')).toBeVisible();
+    await expect(page.locator('.seat .review-ready-mark')).toHaveCount(5);
+    await page.screenshot({ path:'test-results/desktop-bot-hand-review.png', fullPage:true });
+    await page.locator('.review-panel').getByRole('button', { name:/ready/ }).click();
+    await expect(page.locator('.review-panel')).toHaveCount(0);
     await expect(page.locator('.seat .bot-fish')).toHaveCount(5);
     await page.screenshot({ path:'test-results/desktop-bot-game.png', fullPage:true });
   } finally { await desktop.close(); }

@@ -27,6 +27,25 @@ test('six independent browsers play, counter, reconnect and reach five on deskto
     await expect(pages[0].getByRole('button', { name: 'Deal the cards →' })).toBeEnabled();
     await pages[0].getByRole('button', { name: 'Deal the cards →' }).click();
     for (const page of pages) await expect(page.locator('.playing-card')).toHaveCount(9);
+    for (const page of pages) {
+      await expect(page.locator('.review-panel')).toBeVisible();
+      await expect(page.locator('.ask-panel, .declaration')).toHaveCount(0);
+      await expect(page.locator('.playing-card.selectable')).toHaveCount(0);
+    }
+    await pages[0].waitForTimeout(450);
+    await pages[0].screenshot({ path: 'test-results/desktop-hand-review.png', fullPage: true });
+    await pages[5].screenshot({ path: 'test-results/mobile-hand-review.png', fullPage: true });
+    await pages[5].setViewportSize({ width:320, height:700 });
+    expect(await pages[5].evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await pages[5].screenshot({ path: 'test-results/mobile-320-hand-review.png', fullPage:true });
+    await pages[5].setViewportSize({ width:390, height:844 });
+    for (const page of pages.slice(0, 5)) {
+      await page.locator('.review-panel').getByRole('button', { name:/ready/ }).click();
+      await expect(page.locator('.review-panel').getByRole('button')).toHaveCount(0);
+    }
+    await expect(pages[0].locator('.review-panel')).toBeVisible();
+    await pages[5].locator('.review-panel').getByRole('button', { name:/ready/ }).click();
+    for (const page of pages) await expect(page.locator('.review-panel')).toHaveCount(0);
     await pages[0].screenshot({ path: 'test-results/desktop-game.png', fullPage: true });
     await pages[5].screenshot({ path: 'test-results/mobile-game.png', fullPage: true });
     await pages[5].getByRole('button', { name: 'Rules' }).click();

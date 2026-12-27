@@ -11,9 +11,38 @@ function connect(roomId, token) { return new Promise((resolve, reject) => { cons
 function waitFor(socket, predicate, timeout = 3000) { return new Promise((resolve, reject) => { const started = Date.now(); const check = () => { if (predicate(socket.latest)) resolve(socket.latest); else if (Date.now() - started > timeout) reject(Error('Timed out waiting for state')); else setTimeout(check, 5); }; check(); }); }
 function command(socket, type, data = {}, commandId = crypto.randomUUID()) { return new Promise(resolve => socket.emit('command', { type, commandId, gameId:socket.latest.gameId, ...data }, resolve)); }
 async function table() { const host = await post('/api/rooms', { name:'Host' }); const sockets = [await connect(host.roomId,host.token)], tokens = [host.token]; for (let i=1;i<6;i++) { const joined = await post(`/api/rooms/${host.roomId}/join`, { name:`Player ${i}`, seatId:SEAT_IDS[i] }); expect(joined.status).toBe(201); tokens.push(joined.token); sockets.push(await connect(host.roomId,joined.token)); } await waitFor(sockets[0],s => s.seats.every(x => x.connected)); return { roomId:host.roomId, sockets, tokens }; }
+async function readyHumans(sockets) { await Promise.all(sockets.map(socket => waitFor(socket, state => state.phase === 'REVIEWING'))); for (const socket of sockets) expect((await command(socket, 'game:ready')).ok).toBe(true); }
 const mapping = (set, seat) => Object.fromEntries(set.cards.map(id => [id,seat]));
 
 describe('six independent socket clients', () => {
+  it('keeps hand review locked and restores readiness after reconnecting', async () => {
+    const { roomId, sockets, tokens } = await table();
+    expect((await command(sockets[0], 'game:start')).ok).toBe(true);
+    await Promise.all(sockets.map(socket => waitFor(socket, state => state.phase === 'REVIEWING')));
+    const deadline = sockets[0].latest.review.deadlineWall;
+    expect(sockets.every(socket => socket.latest.review.deadlineWall === deadline && socket.latest.hand.length === 9)).toBe(true);
+    const actor = sockets.find(socket => socket.latest.viewerSeatId === socket.latest.activeSeatId);
+    expect((await command(actor, 'game:ask', { targetSeatId:'B1', cardId:'S:2' })).ok).toBe(false);
+    expect((await command(sockets[0], 'claim:call', { kind:'FISH', halfSuitId:HALF_SUITS[0].id })).ok).toBe(false);
+    expect((await command(sockets[0], 'game:ready')).ok).toBe(true);
+    await waitFor(sockets[0], state => state.review?.readySeatIds.length === 1);
+    sockets[1].disconnect();
+    const resumed = await connect(roomId, tokens[1]); sockets[1] = resumed;
+    expect(resumed.latest.review).toMatchObject({ deadlineWall:deadline, readySeatIds:['A1'] });
+    for (const socket of sockets.slice(1)) expect((await command(socket, 'game:ready')).ok).toBe(true);
+    await Promise.all(sockets.map(socket => waitFor(socket, state => state.phase === 'PLAYING')));
+    expect(sockets[0].latest.review).toBe(null);
+  });
+  it('opens play at the server deadline even when a human stays unready', async () => {
+    const { roomId, sockets } = await table();
+    rooms.get(roomId).reviewDurationMs = 250;
+    expect((await command(sockets[0], 'game:start')).ok).toBe(true);
+    await waitFor(sockets[0], state => state.phase === 'REVIEWING');
+    sockets[5].disconnect();
+    await waitFor(sockets[0], state => state.phase === 'PLAYING');
+    expect(rooms.get(roomId).state.reviewReadySeatIds).toEqual([]);
+    expect(sockets[0].latest.review).toBe(null);
+  });
   it('validates host bot settings and exposes no bot credentials', async () => {
     const host = await post('/api/rooms', { name:'Host' });
     const socket = await connect(host.roomId, host.token);
@@ -44,6 +73,9 @@ describe('six independent socket clients', () => {
     expect([...room.bots.keys()].sort()).toEqual(socket.latest.seats.filter(seat => seat.isBot).map(seat => seat.id).sort());
     expect(socket.latest).not.toHaveProperty('history');
     expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase === 'REVIEWING');
+    expect(socket.latest.review.readySeatIds).toHaveLength(5);
+    expect((await command(socket, 'game:ready')).ok).toBe(true);
     await waitFor(socket, state => state.phase === 'PLAYING');
     expect(socket.latest.seats.every(seat => seat.count === 9)).toBe(true);
   });
@@ -53,7 +85,9 @@ describe('six independent socket clients', () => {
     room.botOptions = { delayMs: 0, seed: 19 };
     for (const id of SEAT_IDS.slice(1)) expect((await command(socket, 'lobby:addBot', { seatId:id })).ok).toBe(true);
     expect((await command(socket, 'game:start')).ok).toBe(true);
-    await waitFor(socket, state => state.phase !== 'LOBBY');
+    await waitFor(socket, state => state.phase === 'REVIEWING');
+    expect((await command(socket, 'game:ready')).ok).toBe(true);
+    await waitFor(socket, state => state.phase !== 'REVIEWING');
     if (room.state.activeSeatId === room.state.hostSeatId && room.state.phase === 'PLAYING') {
       const cardId = socket.latest.legalCards[0];
       const target = room.state.seats.find(seat => seat.team !== room.state.hostSeatId[0] && seat.id !== room.state.owners[cardId]);
@@ -70,6 +104,8 @@ describe('six independent socket clients', () => {
     room.botOptions = { delayMs:0, seed:73 };
     expect((await command(socket, 'lobby:fillBots', { difficulty:'Normal' })).ok).toBe(true);
     expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase === 'REVIEWING');
+    expect((await command(socket, 'game:ready')).ok).toBe(true);
     for (let step = 0; step < 200 && room.state.phase !== 'GAME_OVER'; step++) {
       const before = room.state.revision, phase = room.state.phase;
       if (phase === 'PLAYING') {
@@ -97,6 +133,10 @@ describe('six independent socket clients', () => {
     expect((await command(hostB, 'lobby:fillBots')).ok).toBe(true);
     expect((await command(hostA, 'game:start')).ok).toBe(true);
     expect((await command(hostB, 'game:start')).ok).toBe(true);
+    await waitFor(hostA, state => state.phase === 'REVIEWING');
+    await waitFor(hostB, state => state.phase === 'REVIEWING');
+    expect((await command(hostA, 'game:ready')).ok).toBe(true);
+    expect((await command(hostB, 'game:ready')).ok).toBe(true);
     const gameA = hostA.latest.gameId, gameB = hostB.latest.gameId;
     expect(gameA).not.toBe(gameB);
     hostA.disconnect();
@@ -116,6 +156,8 @@ describe('six independent socket clients', () => {
     room.botOptions = { delayMs: 120, seed: 5 };
     for (const id of SEAT_IDS.slice(1)) expect((await command(socket, 'lobby:addBot', { seatId:id })).ok).toBe(true);
     expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase === 'REVIEWING');
+    expect((await command(socket, 'game:ready')).ok).toBe(true);
     await waitFor(socket, state => state.phase === 'PLAYING');
     if (room.state.activeSeatId === room.state.hostSeatId) {
       const cardId = socket.latest.legalCards[0];
@@ -137,6 +179,7 @@ describe('six independent socket clients', () => {
     expect(rogue.connected).toBe(false); expect(leaked).toBe(false); rogue.disconnect();
     expect((await command(sockets[1],'game:start')).ok).toBe(false);
     expect((await command(sockets[0],'game:start')).ok).toBe(true);
+    await readyHumans(sockets);
     await Promise.all(sockets.map(s => waitFor(s,x => x.phase === 'PLAYING')));
     const gameId = sockets[0].latest.gameId;
     for (const socket of sockets) { const own = rooms.get(roomId).state; expect(socket.latest.hand).toHaveLength(9); expect(socket.latest.hand.every(id => own.owners[id] === socket.latest.viewerSeatId)).toBe(true); expect(JSON.stringify(socket.latest)).not.toContain('"owners"'); expect(socket.latest).not.toHaveProperty('history'); }
@@ -200,6 +243,7 @@ describe('six independent socket clients', () => {
     expect((await command(sockets[0],'game:rematch')).ok).toBe(true);
     await waitFor(sockets[0],x => x.phase === 'LOBBY');
     expect((await command(sockets[0],'game:start',{ gameId })).ok).toBe(true); // lobby start takes no game ID
+    await readyHumans(sockets);
     await waitFor(sockets[0],x => x.phase === 'PLAYING' && x.gameId !== gameId);
     expect((await command(sockets[0],'claim:call',{ gameId,kind:'FISH',halfSuitId:set.id })).ok).toBe(false);
   }, 15000);
