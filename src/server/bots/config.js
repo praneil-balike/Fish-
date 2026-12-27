@@ -15,11 +15,11 @@ const preset = (memoryHalfLife, observationProbability, deductionIterations, ran
 });
 
 export const BOT_PRESETS = Object.freeze({
-  Beginner: preset(3, 0.65, 0, 0.40, 0.45, [4000, 9000], { temperature: 1.6, probabilityNoise: 0.5 }),
-  Casual: preset(6, 0.80, 1, 0.20, 0.65, [3000, 7000], { temperature: 1.3, probabilityNoise: 0.35 }),
+  Beginner: preset(3, 0.65, 0, 0.40, 0.45, [4000, 9000], { temperature: 1.6, probabilityNoise: 0.5, handSizeReasoningStrength:0.1, fishConfidenceThreshold:0.62, noFishConfidenceThreshold:0.70, riskTolerance:0.5 }),
+  Casual: preset(6, 0.80, 1, 0.20, 0.65, [3000, 7000], { temperature: 1.3, probabilityNoise: 0.35, handSizeReasoningStrength:0.25, fishConfidenceThreshold:0.70, noFishConfidenceThreshold:0.78, riskTolerance:0.4 }),
   Normal: preset(12, 0.92, 2, 0.08, 0.85, [2000, 5000]),
-  Hard: preset(28, 0.98, 4, 0.02, 0.95, [1000, 4000], { probabilityNoise: 0.1 }),
-  Expert: preset(Infinity, 1, 12, 0, 1, [500, 2000], { probabilityNoise: 0, temperature: 0.55 })
+  Hard: preset(28, 0.98, 4, 0.02, 0.95, [1000, 4000], { probabilityNoise: 0.1, handSizeReasoningStrength:0.75, fishConfidenceThreshold:0.85, noFishConfidenceThreshold:0.92, riskTolerance:0.2 }),
+  Expert: preset(Infinity, 1, 12, 0, 1, [500, 2000], { probabilityNoise: 0, temperature: 0.55, handSizeReasoningStrength:1, fishConfidenceThreshold:0.93, noFishConfidenceThreshold:0.97, riskTolerance:0.1 })
 });
 
 export const DEFAULT_BOT_DIFFICULTY = 'Normal';

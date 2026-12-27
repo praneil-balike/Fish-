@@ -11,6 +11,7 @@ export function createBotController(seatId, options = {}) {
 
 export function clearBotTimer(bot) { if (bot?.timer) clearTimeout(bot.timer); if (bot) bot.timer = null; }
 export function clearBotTimers(room) { for (const bot of room.bots.values()) clearBotTimer(bot); }
+export function resetBotBrain(bot) { clearBotTimer(bot); bot.brain = createBotBrain({ difficulty:bot.difficulty, random:bot.random }); }
 
 // This is a server adapter, allowed to inspect room lifecycle state. The brain
 // receives only getView(seatId), an allowlisted per-player projection.

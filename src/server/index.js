@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
 import { SEAT_IDS } from '../shared/cards.js';
 import { snapshot } from './projection.js';
-import { createBotController, clearBotTimer, clearBotTimers, reconcileBots } from './bots/controller.js';
+import { createBotController, clearBotTimer, clearBotTimers, resetBotBrain, reconcileBots } from './bots/controller.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -128,6 +128,7 @@ function applyAction(room, seatId, command, actorSocket = null) {
     room.sockets = sockets;
     room.bots = new Map([...room.bots].map(([id, bot]) => { bot.seatId = moves[id]; return [moves[id], bot]; }));
   }
+  if (type === 'game:rematch') for (const bot of room.bots.values()) resetBotBrain(bot);
   setState(room, next, type);
   return { ok: true, revision: next.revision };
 }
