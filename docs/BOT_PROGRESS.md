@@ -3,7 +3,7 @@
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).
-- Milestone: Phase 5 release gate is complete. The feature branch is ready to merge into `main`.
+- Milestone: Phase 5 release gate is complete. The tested feature branch was fast-forward merged into `main` and pushed to `origin/main` at `4cb533e`.
 - Plan: `docs/BOT_IMPLEMENTATION_PLAN.md`.
 - State: existing human-only games remain runnable. Hosts can fill open seats with illustrated bot players, add/remove individuals, and set preset or Custom difficulty per bot or for all bots. Each bot uses separate imperfect memory and bounded beliefs for choices. Requests use weighted scores and softmax; declarations use a conservative six-owner confidence bound with awareness and risk variation. The production frontend and Socket.IO server remain on one Node service.
 
@@ -49,8 +49,8 @@
 
 ## Remaining work, in order
 
-1. Commit this final release-gate checkpoint and merge `feature/human-like-bots` into `main`.
-2. Push `main`; Render deployment remains a separate operational step described in `README.md`.
+1. Deploy the merged `main` branch using the single-service Render instructions in `README.md`, or host temporarily through Cloudflare Quick Tunnel.
+2. Gather human playtesting feedback if further difficulty tuning is desired.
 
 ## Tests and known risks
 
@@ -75,4 +75,4 @@
 
 ## Exact next action for a fresh session
 
-Run `git status --short` and `git branch --show-current`; read this file, `docs/BOT_IMPLEMENTATION_PLAN.md`, and `docs/BOT_BENCHMARK.md`. The release gate passed on `feature/human-like-bots`; merge that branch to `main` and push. If the merge has already happened, follow `README.md` to deploy or host through Cloudflare Quick Tunnel. Keep bot decisions behind the private snapshot/public observation boundary.
+Run `git status --short` and `git branch --show-current`; read this file and `README.md`. The release gate passed and the bot feature is on `origin/main`. Render deployment is a separate operational step; the repository includes `render.yaml` and instructions for Render and Cloudflare Quick Tunnel. Keep bot decisions behind the private snapshot/public observation boundary if tuning the game later.
