@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createRoom, joinSeat, chooseSeat, clearSeat, addBot, removeBot, setTeamName, shuffleTeams, startGame, ask, callClaim, submitClaim, expireGrace, volunteer, submitForced, chooseInheritor, rematch, realClock, assertInvariants } from '../shared/engine.js';
 import { SEAT_IDS } from '../shared/cards.js';
 import { snapshot } from './projection.js';
+import { createBotController, clearBotTimer, clearBotTimers, reconcileBots } from './bots/controller.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -38,6 +39,7 @@ function announce(room, type, state) {
     ? { type: 'ask', gameId: state.gameId, actor: entry.actor, target: entry.target, cardId: entry.cardId, success: entry.success }
     : { type: 'resolve', gameId: state.gameId, halfSuitId: entry.halfSuitId, correct: entry.correct, awardedTeam: entry.awardedTeam, submitted: entry.submitted, actual: entry.actual };
   for (const socket of room.sockets.values()) if (socket.connected) socket.emit('game:announcement', payload);
+  for (const bot of room.bots.values()) bot.brain.observe(structuredClone(payload));
 }
 function setState(room, state, announcementType = null) {
   assertInvariants(state);
@@ -51,6 +53,14 @@ function setState(room, state, announcementType = null) {
       if (next !== room.state) setState(room, next);
     }, delay).unref();
   }
+  reconcileBots(room, {
+    getView: seatId => snapshot(room.state, seatId),
+    isCurrent: () => rooms.get(room.state.roomId) === room,
+    dispatch: (seatId, command) => {
+      if (!['game:ask', 'game:chooseInheritor', 'claim:call', 'claim:submit', 'endgame:volunteer', 'endgame:submit'].includes(command.type)) throw new Error('Invalid bot action.');
+      return applyAction(room, seatId, command);
+    }
+  });
 }
 app.use('/api', (req, res, next) => {
   if (req.method !== 'GET' && !sameOrigin(req)) return httpError(res, 403, 'Invalid origin.');
@@ -62,7 +72,7 @@ app.post('/api/rooms', (req, res) => {
   if (!inputName(req.body?.name)) return httpError(res, 400, 'Enter a name up to 24 characters.');
   const id = roomId(), credential = token();
   const state = createRoom(id, req.body.name);
-  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), bots: new Map(), seen: new Map(), actionSerial: 0, touchedAt: Date.now() });
+  rooms.set(id, { state, tokens: new Map([[hash(credential), 'A1']]), sockets: new Map(), bots: new Map(), botOptions: {}, botErrors: [], seen: new Map(), actionSerial: 0, touchedAt: Date.now() });
   res.status(201).json({ roomId: id, token: credential });
 });
 app.get('/api/rooms/:id', (req, res) => {
@@ -109,14 +119,14 @@ function applyAction(room, seatId, command, actorSocket = null) {
     actorSocket.data.seatId = command.seatId;
   }
   if (type === 'lobby:clearSeat') for (const [credentialHash, id] of room.tokens) if (id === command.seatId) room.tokens.delete(credentialHash);
-  if (type === 'lobby:addBot') room.bots.set(command.seatId, { seatId: command.seatId });
-  if (type === 'lobby:removeBot') room.bots.delete(command.seatId);
+  if (type === 'lobby:addBot') room.bots.set(command.seatId, createBotController(command.seatId, room.botOptions));
+  if (type === 'lobby:removeBot') { clearBotTimer(room.bots.get(command.seatId)); room.bots.delete(command.seatId); }
   if (type === 'lobby:shuffleTeams') {
     const moves = next.history.at(-1).moves;
     for (const [credentialHash, id] of room.tokens) room.tokens.set(credentialHash, moves[id]);
     const sockets = new Map(); for (const [id, client] of room.sockets) { const destination = moves[id]; client.data.seatId = destination; sockets.set(destination, client); }
     room.sockets = sockets;
-    room.bots = new Map([...room.bots].map(([id, bot]) => [moves[id], { ...bot, seatId: moves[id] }]));
+    room.bots = new Map([...room.bots].map(([id, bot]) => { bot.seatId = moves[id]; return [moves[id], bot]; }));
   }
   setState(room, next, type);
   return { ok: true, revision: next.revision };
@@ -171,7 +181,8 @@ io.on('connection', socket => {
 });
 
 const ttl = (Number(process.env.ROOM_TTL_HOURS) || 24) * 60 * 60 * 1000;
-setInterval(() => { const now = Date.now(); for (const [id, room] of rooms) if (room.sockets.size === 0 && now - room.touchedAt > ttl) rooms.delete(id); for (const [id, record] of attempts) if (record.until < now) attempts.delete(id); }, 60_000).unref();
+setInterval(() => { const now = Date.now(); for (const [id, room] of rooms) if (room.sockets.size === 0 && now - room.touchedAt > ttl) { clearBotTimers(room); rooms.delete(id); } for (const [id, record] of attempts) if (record.until < now) attempts.delete(id); }, 60_000).unref();
+server.on('close', () => { for (const room of rooms.values()) clearBotTimers(room); });
 
 if (process.env.NODE_ENV === 'production') {
   const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../dist');

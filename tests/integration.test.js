@@ -33,6 +33,41 @@ describe('six independent socket clients', () => {
     await waitFor(socket, state => state.phase === 'PLAYING');
     expect(socket.latest.seats.every(seat => seat.count === 9)).toBe(true);
   });
+  it('lets a bot take a live turn using only its private projection', async () => {
+    const host = await post('/api/rooms', { name:'Host' });
+    const socket = await connect(host.roomId, host.token), room = rooms.get(host.roomId);
+    room.botOptions = { delayMs: 0, seed: 19 };
+    for (const id of SEAT_IDS.slice(1)) expect((await command(socket, 'lobby:addBot', { seatId:id })).ok).toBe(true);
+    expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase !== 'LOBBY');
+    if (room.state.activeSeatId === room.state.hostSeatId && room.state.phase === 'PLAYING') {
+      const cardId = socket.latest.legalCards[0];
+      const target = room.state.seats.find(seat => seat.team !== room.state.hostSeatId[0] && seat.id !== room.state.owners[cardId]);
+      expect((await command(socket, 'game:ask', { targetSeatId:target.id, cardId })).ok).toBe(true);
+    }
+    await waitFor(socket, () => room.state.history.some(event => ['ask','call','inherit','volunteer'].includes(event.type) && event.actor && room.bots.has(event.actor)), 3000);
+    expect(room.botErrors).toEqual([]);
+    expect([...room.bots.values()].some(bot => bot.brain.observedRequestCount() > 0)).toBe(true);
+    expect(socket.latest).not.toHaveProperty('history');
+  });
+  it('cancels a pending bot request when a human declaration changes the phase', async () => {
+    const host = await post('/api/rooms', { name:'Host' });
+    const socket = await connect(host.roomId, host.token), room = rooms.get(host.roomId);
+    room.botOptions = { delayMs: 120, seed: 5 };
+    for (const id of SEAT_IDS.slice(1)) expect((await command(socket, 'lobby:addBot', { seatId:id })).ok).toBe(true);
+    expect((await command(socket, 'game:start')).ok).toBe(true);
+    await waitFor(socket, state => state.phase === 'PLAYING');
+    if (room.state.activeSeatId === room.state.hostSeatId) {
+      const cardId = socket.latest.legalCards[0];
+      const target = room.state.seats.find(seat => seat.team !== room.state.hostSeatId[0] && seat.id !== room.state.owners[cardId]);
+      expect((await command(socket, 'game:ask', { targetSeatId:target.id, cardId })).ok).toBe(true);
+    }
+    expect((await command(socket, 'claim:call', { kind:'FISH', halfSuitId:HALF_SUITS[0].id })).ok).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 180));
+    expect(room.state.phase).toBe('DECLARING');
+    expect(room.state.history.filter(event => event.type === 'ask' && room.bots.has(event.actor))).toHaveLength(0);
+    expect(room.botErrors).toEqual([]);
+  });
   it('plays through a five-point victory, arbitrates simultaneous calls, reconnects, protects hands and rematches', async () => {
     const { roomId, sockets, tokens } = await table();
     expect((await post(`/api/rooms/${roomId}/join`, { name:'Seventh', seatId:'A1' })).status).toBe(409);
