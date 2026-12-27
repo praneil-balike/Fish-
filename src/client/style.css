@@ -148,6 +148,13 @@ footer { padding: 22px 0 35px; color: #cabd9c; font-size: .79rem; text-align: ce
 .bot-editor { width: min(145px, 38%); }
 .bot-editor select { min-height: 34px; padding: 4px 6px; font-size: .72rem; }
 .bot-editor-detail { width: 100%; padding: 8px 0; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 5px 10px; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) > .seat-num { grid-column: 1; grid-row: 1; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) > .lobby-seat-name { grid-column: 2; grid-row: 1; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) > .link { grid-column: 3; grid-row: 1; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) > .bot-editor { grid-column: 1 / -1; grid-row: 2; width: 100%; }
+.lobby-seat.bot-occupied:has(.bot-editor-detail) > .bot-editor select { width: 100%; }
+.bot-editor-detail .bot-sliders { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 18px; }
 .bot-sliders { display: grid; gap: 6px; margin-block: 12px; }
 .bot-sliders label { grid-template-columns: 1fr auto; align-items: center; gap: 3px 10px; text-transform: capitalize; font-size: .73rem; }
 .bot-sliders output { font-variant-numeric: tabular-nums; }

@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { normalizeBotOptions } from '../../shared/bot-options.js';
 
-// The same parameter shape is used by every bot. Phase 1 uses the action and
-// timing fields; memory, belief, and strategy fields are reserved for Phases 2–3.
+// Every preset and Custom selection feeds the same memory, belief, strategy,
+// and timing pipeline. Keep balancing parameters here so difficulty stays auditable.
 const preset = (memoryHalfLife, observationProbability, deductionIterations, randomMoveProbability, declarationAwareness, delayRangeMs, extra = {}) => Object.freeze({
   memoryHalfLife, observationProbability, deductionIterations,
   randomMoveProbability, declarationAwareness, delayRangeMs,

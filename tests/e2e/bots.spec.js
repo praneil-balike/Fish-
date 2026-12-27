@@ -22,6 +22,12 @@ test('host fills bot seats, edits difficulty, and deals on desktop and mobile', 
     await page.getByRole('combobox', { name:'Bubbles difficulty' }).selectOption('Custom');
     await expect(page.locator('.bot-editor-detail')).toHaveCount(1);
     await page.locator('.bot-editor-detail input[type="range"]').first().fill('80');
+    await page.setViewportSize({ width:390, height:844 });
+    await page.screenshot({ path:'test-results/mobile-custom-bot.png', fullPage:true });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.setViewportSize({ width:320, height:700 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    await page.setViewportSize({ width:1280, height:900 });
     await page.getByRole('button', { name:'Save settings' }).click();
     await expect(page.getByText('BOT · Custom')).toHaveCount(1);
     await page.getByRole('button', { name:'Deal the cards →' }).click();

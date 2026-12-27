@@ -3,9 +3,9 @@
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).
-- Milestone: Phase 5 seeded calibration and live mixed-room validation are complete. Final release gate remains.
+- Milestone: Phase 5 release gate is complete. The feature branch is ready to merge into `main`.
 - Plan: `docs/BOT_IMPLEMENTATION_PLAN.md`.
-- State: existing human-only games remain runnable. Hosts can fill open seats with illustrated bot players, add/remove individuals, and set preset or Custom difficulty per bot or for all bots. Each bot uses separate imperfect memory and bounded beliefs for choices. Requests use weighted scores and softmax; declarations use a conservative six-owner confidence bound with awareness and risk variation.
+- State: existing human-only games remain runnable. Hosts can fill open seats with illustrated bot players, add/remove individuals, and set preset or Custom difficulty per bot or for all bots. Each bot uses separate imperfect memory and bounded beliefs for choices. Requests use weighted scores and softmax; declarations use a conservative six-owner confidence bound with awareness and risk variation. The production frontend and Socket.IO server remain on one Node service.
 
 ## Architecture decisions
 
@@ -45,11 +45,12 @@
 - Phase 3b: accelerated simulations now deliver only live public observations to independent bot brains. Added complete one-human/five-bot game simulations, a counter-window scheduling test, and room deletion/action-serial/rematch timer checks. Adjusted a live integration assertion so a bot's valid immediate declaration need not imply an earlier ask.
 - Phase 4: added shared validation for five presets and seven Custom sliders; stored selections on bot seats through shuffle/rematch; wired controllers to their configured cognitive parameters and timing; added host-only fill/configure commands and public bot metadata without credentials. The lobby now exposes fill, add/remove, bulk and individual difficulty controls, and Custom sliders. Six distinct colorways of original inline SVG fish portraits identify bots in the lobby and game. Added unit/integration tests and a browser scenario.
 - Phase 5a: added an opt-in, 72-game seeded benchmark to the simulation harness, recording win rates, request success, declaration precision, missed full-set windows, turn length, counters, elapsed/CPU time, and heap. Tuned Hard's strategy after its initial 12/24 split against Normal; it won 15/24 after tuning, while Normal beat Beginner 17/24 and Expert beat Hard 23/24. Results and limitations are in `docs/BOT_BENCHMARK.md`. Added live Socket.IO one-human/five-bot finish-at-five and mixed concurrent-room/reconnection tests. Updated `DESIGN.md` for bot portraits and host controls.
+- Phase 5b: reviewed the branch diff and the private-view boundary, updated README bot/deployment instructions, inspected the mobile Custom slider screenshot, and moved the expanded editor below the bot identity for a readable two-column layout. The production build, server health probe, six-human browser flow, bot lobby flow, 390px and 320px widths, unit/integration tests, and whitespace check all pass.
 
 ## Remaining work, in order
 
-1. Run the full release gate: unit/integration tests, browser tests, production build/start/health, static diff check, and review the feature branch against `main`.
-2. Update final documentation and merge to `main` only after the gate passes.
+1. Commit this final release-gate checkpoint and merge `feature/human-like-bots` into `main`.
+2. Push `main`; Render deployment remains a separate operational step described in `README.md`.
 
 ## Tests and known risks
 
@@ -63,14 +64,15 @@
 - Phase 3a: `npm test` passed 45/45 tests; `npm run build` passed; `git diff --check` passed. Strategy and timer tests pass; existing browser flow not rerun yet.
 - Phase 3b: `npm test` passed 47/47 tests; `npm run build` passed; `git diff --check` passed. Full mixed/all-bot games run in the deterministic pure-engine harness; live integration still covers bot actions, counters, reconnection, and stale timers in parts.
 - Phase 4: `npm test` passed 51/51 tests; `npm run build` passed; `git diff --check` passed. The existing six-human Playwright flow passed. The new bot lobby/browser scenario passed after switching its difficulty selector to an accessible-role locator; desktop/mobile bot-lobby and desktop-game screenshots were inspected. At 390px the lobby has no horizontal overflow and fish avatars, individual selectors, and host controls remain readable; the 320px overflow check also passes. The first browser run failed because its test selector could not locate a visible combobox; the UI itself rendered correctly, and the corrected test passes.
-- Phase 5a: `npm test` passed 53/53 after adding a live mixed-game finish and concurrent-room reconnect test. Opt-in 72-game benchmark passed in 27 seconds. Full browser/build production gate is next.
+- Phase 5a: `npm test` passed 53/53 after adding a live mixed-game finish and concurrent-room reconnect test. Opt-in 72-game benchmark passed in 27 seconds.
+- Phase 5b: `npm test` passed 53/53. `npm run test:e2e` passed 2/2 with a fresh production build; Playwright's web server waited for `/api/health`, confirming the compiled frontend and API start together. The final Custom editor browser check passed at 390px and 320px without horizontal overflow. `git diff --check` passed. Desktop and mobile screenshots, including the revised slider layout, were inspected.
 - Current internal `RoomState.history` is required by the existing shuffle mapping and server announcements. It must not be passed to bots or public snapshots.
-- The strategy uses heuristic marginal beliefs and a conservative bound, but has not been calibrated through substantial match benchmarks. Normal must be playtested for fallibility; Expert must not be assumed to have perfect deduction. Do not merge to `main` until UI and release gates pass.
+- The strategy uses heuristic marginal beliefs and a conservative bound. The fixed 72-game benchmark gives initial calibration, but real human playtesting and larger random samples would refine it further; Expert should not be assumed to have perfect deduction.
 - Live room tests cover a one-human/five-bot finish at five, bot actions, configuration, counters, reconnection, concurrent rooms, and timer cancellation. Accelerated complete games use a headless pure-engine harness. Render instance performance has not been measured; the benchmark reports local CPU/heap only.
 - `room.botOptions = { delayMs, seed }` is an internal in-memory test injection only; there is no production HTTP or socket route for it. `room.botErrors` is bounded to 20 diagnostics and never projected to clients.
-- Basic bots already have a declaration fallback and forced-endgame handling, but full mixed-game lifecycle and performance are not yet validated.
+- Live one-human/five-bot game completion and forced-endgame behavior are covered by tests. Render instance performance has not been measured directly.
 - The belief model uses bounded marginal probabilities. Declaration confidence uses a conservative joint lower bound rather than multiplying independent marginals.
 
 ## Exact next action for a fresh session
 
-Run `git status --short` and `git branch --show-current`; read this file, `docs/BOT_IMPLEMENTATION_PLAN.md`, and `docs/BOT_BENCHMARK.md`. Confirm Phase 5 calibration/live integration files are committed and pushed on `feature/human-like-bots`. Run the full release gate, inspect the diff against `main`, and only then merge. Keep bot decisions behind the private snapshot/public observation boundary. Do not deploy until the release gate passes.
+Run `git status --short` and `git branch --show-current`; read this file, `docs/BOT_IMPLEMENTATION_PLAN.md`, and `docs/BOT_BENCHMARK.md`. The release gate passed on `feature/human-like-bots`; merge that branch to `main` and push. If the merge has already happened, follow `README.md` to deploy or host through Cloudflare Quick Tunnel. Keep bot decisions behind the private snapshot/public observation boundary.
