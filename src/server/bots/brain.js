@@ -29,6 +29,15 @@ export function createBotBrain({ difficulty = DEFAULT_BOT_DIFFICULTY, config = b
     observe(event, view) { memory.observe(event, view); },
     observedRequestCount() { return memory.requestCount(); },
     recall() { return memory.recall(); },
+    obviousReask(view) {
+      if (view.phase !== 'PLAYING' || view.activeSeatId !== view.viewerSeatId || view.pendingTurnSeatId) return null;
+      const recent = memory.recall().filter(record => record.success && record.target === view.viewerSeatId
+        && memory.requestCount() - record.observedAtRequest <= 1
+        && view.legalCards?.includes(record.cardId)
+        && view.seats?.some(seat => seat.id === record.actor && seat.count > 0));
+      const last = recent.at(-1);
+      return last ? { type:'game:ask', targetSeatId:last.actor, cardId:last.cardId } : null;
+    },
     decide(view) {
       const me = view.viewerSeatId, team = me[0];
       if (view.phase === 'PLAYING') {

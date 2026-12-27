@@ -1,5 +1,12 @@
 # Bot implementation handoff
 
+## Follow-up: readable asks and table motion
+
+- Branch: `feature/readable-asks`, created from `main` at `e144742`. Keep this branch separate until browser motion and pacing checks pass.
+- Bot pacing implemented in this checkpoint: ordinary asks are sampled from a lower-biased 10–60 second distribution. Only a recent, directly observed transfer from the bot to the chosen opponent can use the 0.8–1.7 second re-ask path. Nonactive Fish/No Fish thoughts survive intervening public asks and decide at timer fire; counters still fit the authoritative six-second grace. Mapping, forced calls, and inheritance have separate thinking ranges. Custom speed changes the distribution shape without making ordinary asks instant.
+- Tests: `npm test` passed 57/57. New pacing tests cover bounds/bias, the strict re-ask condition, delayed evaluation, and preservation of a declaration thought. A reconnect integration assertion now allows announcements generated live during reconnection while still rejecting replayable history in snapshots.
+- Next: implement face-down card stacks behind all six table banners, clear asker/target highlights, an ask arrow with card label and five-second miss mark, and a successful card flip-and-return path. Preserve the current announcement banner. Inspect desktop/mobile and reduced-motion captures, then run full tests/build and merge only after the release gate.
+
 ## Current checkpoint
 
 - Branch: `feature/human-like-bots` (created from `main` at `561dadb`).

@@ -10,7 +10,8 @@ describe('bot lobby settings', () => {
     expect(() => botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:101 })).toThrow();
     expect(() => botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:22.5 })).toThrow();
     expect(() => botConfig('Custom', { memory:50 })).toThrow();
-    expect(botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:100 }).delayRangeMs).toEqual([500, 2000]);
+    expect(botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:100 }).speedBias).toBeGreaterThan(botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:0 }).speedBias);
+    expect(botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, speed:100 }).askDelayRangeMs).toEqual([10_000, 60_000]);
     expect(botConfig('Custom', { ...DEFAULT_BOT_SLIDERS, memory:100 }).memoryHalfLife).toBe(Infinity);
   });
   it('fills open seats atomically and preserves bot settings through shuffle and rematch', () => {

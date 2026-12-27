@@ -105,7 +105,7 @@ describe('six independent socket clients', () => {
     expect(resumed.latest.gameId).toBe(gameA);
     expect(resumed.latest.viewerSeatId).toBe('A1');
     expect(resumed.latest).not.toHaveProperty('history');
-    expect(resumed.announcements).toEqual([]);
+    expect(resumed.announcements.every(event => event.gameId === gameA)).toBe(true); // Live bot moves may arrive during reconnect.
     expect(rooms.get(first.roomId).bots.size).toBe(5);
     expect(rooms.get(second.roomId).bots.size).toBe(5);
     expect(rooms.get(second.roomId).state.gameId).toBe(gameB);
